@@ -740,3 +740,52 @@ describe('a job that checks nothing out', () => {
         ).toEqual([]);
     });
 });
+
+describe('the review of a job that checks nothing out', () => {
+    const linesIn = (path: string, text: string) =>
+        scriptsOnProblems(path, text).map((problem) => /^[^:]+:(\d+)/.exec(problem)?.[1]);
+    const ci = (text: string) => linesIn('.github/workflows/ci.yml', text);
+    const job = (...steps: string[]) =>
+        ['jobs:', '    a:', '        steps:', ...steps.map((step) => `            ${step}`)].join(
+            '\n'
+        );
+
+    it('holds a job outside whatever working-directory covers it', () => {
+        expect(ci(job('- working-directory: sub', '  run: npm install x'))).toEqual(['5']);
+        expect(
+            ci(
+                [
+                    'defaults:',
+                    '    run:',
+                    '        working-directory: app',
+                    job('- run: npm install x'),
+                ].join('\n')
+            )
+        ).toEqual(['7']);
+        expect(ci(job('- working-directory: ${{ github.workspace }}', '  run: npm ci'))).toEqual([
+            '5',
+        ]);
+    });
+
+    it('holds a cd back to the empty workspace outside too', () => {
+        expect(ci(job('- run: cd "$GITHUB_WORKSPACE" && npm install x'))).toEqual(['4']);
+    });
+
+    it('holds a step before the checkout outside, and passes one after it', () => {
+        expect(
+            ci(job('- run: npm install x', '- uses: actions/checkout@v6', '- run: npm install y'))
+        ).toEqual(['4']);
+    });
+
+    it('reads the checkout action in any case, and a quoted jobs key', () => {
+        expect(ci(job('- uses: Actions/Checkout@v6', '- run: npm ci'))).toEqual([]);
+        expect(ci(`"jobs":\n    a:\n        steps:\n            - run: npm ci\n`)).toEqual(['4']);
+    });
+
+    it('reads only a GitHub workflow this way', () => {
+        const circle =
+            'jobs:\n    build:\n        steps:\n            - checkout\n            - run: npm ci\n';
+        expect(linesIn('.circleci/config.yml', circle)).toEqual([]);
+        expect(linesIn('azure-pipelines.yml', job('- script: npm ci'))).toEqual([]);
+    });
+});

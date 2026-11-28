@@ -206,6 +206,7 @@ describe('check-installs', () => {
             expect(refused.stderr).toContain(`.github/workflows/ci.yml:${line} `);
         const passed = workflow(
             [
+                '            - uses: actions/checkout@v6',
                 `            - run: cd "$RUNNER_TEMP/x" && npm install ${held} x`,
                 '            - working-directory: packages/site',
                 '              run: npm ci',

@@ -4,6 +4,23 @@ What changed in each version of `@jasonsdevspace/repo-check`, newest first. Unti
 version can fail a build that passed before, with a rule that asks more, and a patch never does, as
 the package's README says. Each version has a release on GitHub with its entry as the notes.
 
+## 0.5.0
+
+The check now reads the command a shell runs from `-c`, what a substitution runs, `--yes` given a
+value, `npm audit fix`, and npm called by a path.
+
+- **Rules.** The command a shell that starts a command runs from `-c` or `--command`, as in
+  `sh -c`, `bash -e -c` or `su root -c`, and what a command or process substitution runs, are each
+  read as a subshell of their own, so a fetch or an install in one is judged and a `cd` in one moves
+  no folder after it. A `-c` given a shell a container runs, or written in a sentence, is left
+  alone. `--yes` given any value but `false` lets npx and npm's `exec` command fetch, since npm
+  reads no other value as false. `npm audit fix` counts as an install, with options between its
+  words or not, since it installs what it changes, unless it is a dry run. npm called by a path,
+  such as `/usr/local/bin/npm`, is read as npm.
+- **Docs.** The README says how each of these is read.
+- **Tests.** Each form fails the check through the rules and through the command, and passes with
+  the flags that hold the settings, `--no-install` for npx, or `--yes=false`.
+
 ## 0.4.0
 
 The check now reads a GitHub workflow from a checkout's point of view, so an install before the

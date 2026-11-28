@@ -1,6 +1,6 @@
 {
     "name": "@jasonsdevspace/repo-check",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "description": "Fails a build wherever npm could run install scripts or fetch git or URL dependencies: a package root whose .npmrc lacks the settings that stop them, a flag, setting or command that gives one another value, an unset Dockerfile stage, an install outside the project, or a tool fetched to run.",
     "keywords": [
         "npm",

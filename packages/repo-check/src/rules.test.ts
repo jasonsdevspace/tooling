@@ -605,3 +605,94 @@ describe('commands read as the shell runs them', () => {
         ).toMatch(/^run\.mjs:2 /);
     });
 });
+
+describe('the review of the shell reading', () => {
+    // Each refused word is built from parts, so this file holds none of them whole.
+    const held = ['--ignore', '-scripts --allow', '-git=none --allow', '-remote=none'].join('');
+    const at = (line: string) => scriptsOnProblems('ci.yml', `run: ${line}\n`).length;
+    const linesIn = (path: string, text: string) =>
+        scriptsOnProblems(path, text).map((problem) => /^[^:]+:(\d+)/.exec(problem)?.[1]);
+
+    it('reads a cd into a folder a workflow expression names', () => {
+        expect(at('cd ${{ runner.temp }}/x && npm ci')).toBe(1);
+        expect(at('cd "${{ runner.temp }}/x" && npm ci')).toBe(1);
+        expect(at('cd /tmp && cd ${{ github.workspace }} && npm ci')).toBe(0);
+    });
+
+    it('keeps a substitution inside the install it belongs to', () => {
+        expect(at(`npm install --prefix "$(mktemp -d)" ${held} pkg`)).toBe(0);
+        expect(at(`npm install --prefix \`mktemp -d\` ${held} pkg`)).toBe(0);
+        expect(at('npm install --prefix "$(mktemp -d)" pkg')).toBe(1);
+    });
+
+    it('returns to the folder before a pushd at its popd', () => {
+        expect(linesIn('a.sh', 'pushd packages/a\npopd\nnpm ci\n')).toEqual([]);
+        expect(linesIn('a.sh', 'pushd /tmp\npushd packages\npopd\nnpm ci\n')).toEqual(['4']);
+        expect(linesIn('a.sh', 'popd\nnpm ci\n')).toEqual(['2']);
+    });
+
+    it('ends a cd inside a subshell where the subshell ends', () => {
+        expect(linesIn('a.sh', '(cd /tmp && echo hi)\nnpm ci\n')).toEqual([]);
+        expect(at('(cd /tmp && echo hi); npm ci')).toBe(0);
+        expect(at('(cd /tmp && npm ci)')).toBe(1);
+    });
+
+    it('moves no folder for a cd inside a heredoc body', () => {
+        expect(linesIn('a.sh', "cat > x.sh <<'EOF'\ncd /tmp\nEOF\nnpm ci\n")).toEqual([]);
+        const block = [
+            'steps:',
+            '    - run: |',
+            '          cat > x.sh <<EOF',
+            '          cd /tmp',
+            '          EOF',
+            '          npm ci',
+        ];
+        expect(linesIn('ci.yml', block.join('\n'))).toEqual([]);
+    });
+
+    it("reads a package's script from the package's own folder", () => {
+        const manifest = '{\n    "scripts": {\n        "x": "cd ../.. && npm ci"\n    }\n}\n';
+        expect(linesIn('packages/a/package.json', manifest)).toEqual([]);
+        expect(linesIn('package.json', manifest)).toEqual(['3']);
+    });
+
+    it("lets a step's own working-directory win over its job's defaults, wherever they sit", () => {
+        const text = [
+            'jobs:',
+            '    a:',
+            '        steps:',
+            '            - working-directory: /tmp',
+            '              run: npm ci',
+            '        defaults:',
+            '            run:',
+            '                working-directory: packages/a',
+        ].join('\n');
+        expect(linesIn('ci.yml', text)).toEqual(['5']);
+    });
+
+    it("stops a backslash at a block's last line from taking in the next step", () => {
+        const text = [
+            'steps:',
+            '    - run: |',
+            '          echo a \\',
+            '    - working-directory: /tmp',
+            '      run: npm ci',
+        ].join('\n');
+        expect(linesIn('ci.yml', text)).toEqual(['5']);
+    });
+
+    it('reads a list item with more than one space after its dash', () => {
+        const text = ['steps:', '    -   working-directory: /tmp', '        run: npm ci'].join(
+            '\n'
+        );
+        expect(linesIn('ci.yml', text)).toEqual(['3']);
+    });
+
+    it("finds npx after a runner's long option and its value, env -S and a cd after if", () => {
+        expect(at('timeout --signal KILL 60 npx tool')).toBe(1);
+        expect(at('xargs --max-args 1 npx tool')).toBe(1);
+        expect(at('sudo --user root npx tool')).toBe(1);
+        expect(at("env -S 'npx tool'")).toBe(1);
+        expect(at('if cd /tmp; then npm ci; fi')).toBe(1);
+    });
+});

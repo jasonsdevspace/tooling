@@ -1,12 +1,4 @@
 /**
- * Whether a path names a Dockerfile: `Dockerfile`, `Dockerfile.` followed by a name, or a name
- * ending in `.Dockerfile`. The prose check holds the same rule, and a test holds the two alike.
- *
- * @param {string} path
- * @returns {boolean}
- */
-export function isDockerfile(path: string): boolean;
-/**
  * The top of the git repository a folder sits in.
  *
  * @param {string} folder
@@ -24,3 +16,5 @@ export function repositoryRoot(folder: string): string;
  * @returns {string[]}
  */
 export function installProblems(root: string): string[];
+export { isDockerfile };
+import { isDockerfile } from './rules.mjs';

@@ -298,8 +298,8 @@ jobs:
                   node-version-file: repo-check-floor
 
             # Outside the repository, in a git repository of its own, so the command reads only
-            # what that repository holds, and with install scripts off and git and URL dependencies
-            # stopped, as a repository's settings hold an install.
+            # what that repository holds, with install scripts off and git and URL dependencies
+            # stopped by the install's own flags, as a repository's settings would stop them.
             - name: Install the packed repo check into an empty repository
               run: |
                   mkdir "$RUNNER_TEMP/consumer"
@@ -457,11 +457,11 @@ jobs:
             # Outside the repository, with install scripts off, beside the peers at the versions
             # this repository pins, as a repository installs it. The sample holds each kind of file
             # the presets read and the settings name it from. The project's .npmrc sets only what
-            # this Node's npm reads. The install still names allow-git and allow-remote, since an
-            # install outside the checkout holds its settings on its own command line, and npm
-            # before 11.14 warns of both and ignores them. This install fetches only the packed
-            # tarball and the peers at the exact versions this repository pins, from the registry,
-            # failing on any other.
+            # this Node's npm reads, since npm before 11.14 warns of allow-git and allow-remote and
+            # ignores them. The install names both all the same, since the repo check holds an
+            # install outside the checkout to its own command line. This install fetches only the
+            # packed tarball and the peers at the exact versions this repository pins, from the
+            # registry, failing on any other.
             - name: Install the packed config into an empty project
               run: |
                   mkdir "$RUNNER_TEMP/consumer"

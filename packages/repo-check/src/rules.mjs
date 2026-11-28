@@ -547,27 +547,49 @@ const VALUED = new Set([
 /**
  * The words that may come before a command where it starts a line or a script: a list item's dash,
  * a key such as `run:` or a script's name, a Dockerfile's RUN, a variable set for the command, a
- * shell keyword such as `if` or `do`, a `!` or `{`, and the builtins that run the command after them.
+ * shell keyword such as `if` or `do`, a `!` or `{`, and the builtins that run the command after
+ * them.
  */
 const LEAD =
     /^(?:-|[\w.-]+:|RUN|ONBUILD|exec|time|command|builtin|if|then|else|elif|while|until|do|!|\{|[A-Za-z_]\w*=\S*)$/;
 
 /**
  * The commands that run the command named after their own options, each with its options that take
- * a value, and whether a duration comes before the command, as one does after `timeout`.
+ * a value as the next word, and whether a duration comes before the command, as one does after
+ * `timeout`. The string `env -S` takes is the command itself, so its words are read as one.
  */
 const RUNNERS = new Map([
-    ['sudo', { valued: ['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U'], duration: false }],
-    ['env', { valued: ['-u', '-C', '-S'], duration: false }],
+    [
+        'sudo',
+        {
+            valued: [
+                ...['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U', '--user', '--group'],
+                ...['--host', '--prompt', '--chdir', '--role', '--type', '--other-user'],
+                '--close-from',
+            ],
+            duration: false,
+        },
+    ],
+    ['env', { valued: ['-u', '-C', '--unset', '--chdir'], duration: false }],
     ['nohup', { valued: [], duration: false }],
-    ['nice', { valued: ['-n'], duration: false }],
+    ['nice', { valued: ['-n', '--adjustment'], duration: false }],
     ['stdbuf', { valued: ['-i', '-o', '-e'], duration: false }],
-    ['xargs', { valued: ['-I', '-n', '-P', '-L', '-d', '-a', '-E', '-s'], duration: false }],
-    ['timeout', { valued: ['-s', '-k'], duration: true }],
+    [
+        'xargs',
+        {
+            valued: [
+                ...['-I', '-n', '-P', '-L', '-d', '-a', '-E', '-s', '--max-args', '--max-procs'],
+                ...['--max-lines', '--delimiter', '--arg-file', '--eof', '--max-chars'],
+                '--process-slot-var',
+            ],
+            duration: false,
+        },
+    ],
+    ['timeout', { valued: ['-s', '-k', '--signal', '--kill-after'], duration: true }],
 ]);
 
 /**
- * Where the command a command's words run starts, past the words that lead it and each runner with
+ * Where the command in a command's words starts, past the words that lead it and each runner with
  * its options and duration.
  *
  * @param {readonly string[]} words
@@ -700,7 +722,7 @@ const WORKSPACE =
 /**
  * How deep in the checkout a folder sits, from how deep the folder before it sat and the folder
  * named, or -1 for one outside it. A folder named by a variable, from the root or from the home
- * folder counts as outside, since the check cannot know where it points, unless it starts from the
+ * folder, counts as outside, since the check cannot know where it points, unless it starts from the
  * checkout's own folder. A relative folder is read from the one before it.
  *
  * @param {number} depth
@@ -719,35 +741,79 @@ const depthAt = (depth, written) => {
     return at;
 };
 
-/** What may come before a command on its line: a list item's dash, a key, and a Dockerfile's RUN. */
-const KEYED = /^\s*(?:-\s+)?(?:"?[\w.:-]+"?:\s+"?)?(?:RUN\s+)?/;
+/**
+ * What may come before a command on its line: a list item's dash, a key, a Dockerfile's RUN, and a
+ * shell keyword such as `if` or a `!`.
+ */
+const KEYED =
+    /^\s*(?:-\s+)?(?:"?[\w.:-]+"?:\s+"?)?(?:RUN\s+)?(?:(?:if|then|else|elif|while|until|do|!)\s+)*/;
 
-/** A command that moves into a folder, with the folder it names, and one that moves back. */
-const CD = /^\s*[({]?\s*(?:cd|pushd)(?:\s+(?:-[LPe@]\s+|--\s+)*([^)}]*?))?\s*[)}]?\s*$/;
-const POPD = /^\s*[({]?\s*popd\b/;
+/**
+ * A command that moves into a folder, with the folder it names, whole where a workflow expression
+ * names it, and one that moves back to the folder before the last `pushd`.
+ */
+const CD =
+    /^\s*\{?\s*(cd|pushd)(?:\s+(?:-[LPe@]\s+|--\s+)*((?:\$\{\{[^}]*\}\}|[^)}])*?))?\s*\}?\s*$/;
+const POPD = /^\s*\{?\s*popd\b/;
+
+/**
+ * The folder the commands of a run are in: how deep in the checkout, as `depthAt` gives it, the
+ * depth before each `pushd` not yet undone, and the depth before each subshell still open.
+ *
+ * @typedef {{ depth: number, pushed: number[], subshells: number[] }} Place
+ */
+
+/** A place at the depth given, with no `pushd` or subshell open. */
+const placeAt = (/** @type {number} */ depth) => ({ depth, pushed: [], subshells: [] });
+
+/** How many more of one character than of another a text holds, or none. */
+const surplus = (
+    /** @type {string} */ text,
+    /** @type {string} */ more,
+    /** @type {string} */ less
+) => Math.max(0, text.split(more).length - text.split(less).length);
+
+/**
+ * Moves a place by one command: into each subshell it opens, into the folder a `cd` or `pushd`
+ * names, back by a `popd`, and out of each subshell it closes, to the folder before it.
+ *
+ * @param {Place} place
+ * @param {string} command
+ */
+const moveBy = (place, command) => {
+    const bare = command.replace(KEYED, '');
+    const opens = /^\s*\(+/.exec(bare)?.[0].trim().length ?? 0;
+    for (let open = 0; open < opens; open += 1) place.subshells.push(place.depth);
+    const inner = bare.replace(/^\s*\(+/, '');
+    const cd = CD.exec(inner.replace(/\)+\s*$/, ''));
+    if (cd) {
+        if (cd[1] === 'pushd') place.pushed.push(place.depth);
+        place.depth = depthAt(place.depth, cd[2] ?? '');
+    } else if (POPD.test(inner)) place.depth = place.pushed.pop() ?? -1;
+    for (let close = surplus(inner, ')', '('); close > 0; close -= 1)
+        place.depth = place.subshells.pop() ?? place.depth;
+};
 
 /**
  * Whether a line runs an install outside the project, where its `.npmrc` is not read, without the
  * flags that hold its settings: one that names another project by `--prefix` or `-C`, one into
- * npm's global folder, and one that starts a command run in a folder outside the checkout. Each
- * command on the line is judged by its own words, and a `cd` moves the folder the commands after it
- * run in, which `place` carries from line to line.
+ * npm's global folder, and one run in a folder outside the checkout. Each command on the line is
+ * judged by its own words, a substitution kept with the command it sits in, and a `cd` moves the
+ * folder the commands after it run in, which `place` carries from line to line.
  *
  * @param {string} line
- * @param {{ depth: number }} place
+ * @param {Place} place
  */
 const installsOutside = (line, place) => {
     let found = false;
-    for (const command of commandsOf(line)) {
-        const cd = CD.exec(command.replace(KEYED, ''));
-        if (cd) place.depth = depthAt(place.depth, cd[1] ?? '');
-        else if (POPD.test(command)) place.depth = -1;
-        else if (
+    for (const command of line.split(/&&|\|\||;|\||&/)) {
+        if (
             ((INSTALL.test(command) && ELSEWHERE.test(command)) ||
                 (place.depth < 0 && startsInstall(command))) &&
             !holdsSettings(command)
         )
             found = true;
+        moveBy(place, command);
     }
     return found;
 };
@@ -763,7 +829,7 @@ const FETCHES = 'may fetch a package to run it, without --no, or --no-install fo
  * or a setting given any value but none. Or fetches a package to run it.
  *
  * @param {string} line
- * @param {{ depth: number }} place
+ * @param {Place} place
  * @returns {string | undefined}
  */
 const lineProblem = (line, place) => {
@@ -788,17 +854,18 @@ const lineProblem = (line, place) => {
 
 /**
  * A line as the shell would read it: the text it runs, the line it starts on, the run it belongs
- * to, whose lines share the folder a `cd` moves into, and how deep in the checkout that run starts.
+ * to, whose lines share the folder a `cd` moves into, how deep in the checkout that run starts, and
+ * whether it is text a heredoc gives rather than a command.
  *
- * @typedef {{ text: string, line: number, run: number, depth: number }} Read
+ * @typedef {{ text: string, line: number, run: number, depth: number, here: boolean }} Read
  */
 
 /** How far a line is indented, and whether it holds nothing but a comment. */
 const indentOf = (/** @type {string} */ text) => text.length - text.trimStart().length;
 const isNote = (/** @type {string} */ text) => /^\s*(?:#.*)?$/.test(text);
 
-/** Whether a line starts a YAML list item. */
-const isItem = (/** @type {string} */ text) => /^\s*- /.test(text);
+/** How far the first key of a YAML list item sits in, past its dash, or -1 for a line that starts none. */
+const itemIndentOf = (/** @type {string} */ text) => /^\s*-\s+/.exec(text)?.[0].length ?? -1;
 
 /**
  * Where the YAML mapping holding a key on line `index` at `indent` starts, the indent its lines
@@ -811,12 +878,11 @@ const isItem = (/** @type {string} */ text) => /^\s*- /.test(text);
  */
 const keyAbove = (rows, index, indent) => {
     const own = rows[index]?.text ?? '';
-    if (isItem(own)) return { start: index, edge: indentOf(own), parent: -1 };
+    if (itemIndentOf(own) >= 0) return { start: index, edge: indentOf(own), parent: -1 };
     for (let at = index - 1; at >= 0; at -= 1) {
         const text = rows[at]?.text ?? '';
         if (isNote(text)) continue;
-        if (isItem(text) && indentOf(text) + 2 === indent)
-            return { start: at, edge: indentOf(text), parent: -1 };
+        if (itemIndentOf(text) === indent) return { start: at, edge: indentOf(text), parent: -1 };
         if (indentOf(text) < indent) return { start: at + 1, edge: indentOf(text), parent: at };
     }
     return { start: 0, edge: -1, parent: -1 };
@@ -854,8 +920,8 @@ const mappingOf = (rows, index, indent) => {
 };
 
 /**
- * The lines a `working-directory` key on line `index` covers: the step or job it sits in, or, under
- * `defaults: run:`, the whole of what those defaults cover.
+ * The lines a `working-directory` key on line `index` covers: the step it sits in, or, under
+ * `defaults: run:`, the whole of what those defaults cover, with whether it is a default.
  *
  * @param {readonly { text: string }[]} rows
  * @param {number} index
@@ -864,37 +930,59 @@ const mappingOf = (rows, index, indent) => {
 const coveredBy = (rows, index, indent) => {
     const own = mappingOf(rows, index, indent);
     const runKey = rows[own.parent]?.text ?? '';
-    if (!/^\s*run:\s*$/.test(runKey)) return own;
+    if (!/^\s*run:\s*$/.test(runKey)) return { ...own, fallback: false };
     const run = mappingOf(rows, own.parent, indentOf(runKey));
     const defaultsKey = rows[run.parent]?.text ?? '';
-    if (!/^\s*defaults:\s*$/.test(defaultsKey)) return own;
-    return mappingOf(rows, run.parent, indentOf(defaultsKey));
+    if (!/^\s*defaults:\s*$/.test(defaultsKey)) return { ...own, fallback: false };
+    return { ...mappingOf(rows, run.parent, indentOf(defaultsKey)), fallback: true };
 };
 
 /** A YAML key whose value is a block, literal with `|` or folded with `>`. */
-const BLOCK = /^(\s*)(- )?[\w-]+:\s*([|>])[-+0-9]*\s*(?:#.*)?$/;
+const BLOCK = /^(\s*)(-\s+)?[\w-]+:\s*([|>])[-+0-9]*\s*(?:#.*)?$/;
 
 /** A YAML `working-directory` key with the folder it names. */
-const WORKING_DIRECTORY = /^(\s*)(- )?working-directory:\s*(.*?)\s*(?:\s#.*)?$/;
+const WORKING_DIRECTORY = /^(\s*)(-\s+)?working-directory:\s*(.*?)\s*(?:\s#.*)?$/;
 
 /** How far a YAML key sits in, from the spaces before it and a list item's dash. */
 const keyIndentOf = (/** @type {RegExpExecArray} */ found) =>
-    (found[1] ?? '').length + (found[2] ? 2 : 0);
+    (found[1] ?? '').length + (found[2] ?? '').length;
+
+/**
+ * Whether a line continues the one before it that ends in a backslash. In a YAML file it does only
+ * where it stays within the same value: deeper than a key's line, and no shallower than a block's
+ * line, so a block's last line never takes in the next key.
+ *
+ * @param {string} first
+ * @param {string} next
+ * @param {boolean} yaml
+ */
+const continues = (first, next, yaml) => {
+    if (!yaml) return true;
+    if (next.trim() === '') return false;
+    const keyed = /^\s*(?:-\s+)?[\w-]+:/.test(first);
+    return keyed ? indentOf(next) > indentOf(first) : indentOf(next) >= indentOf(first);
+};
 
 /**
  * A file's lines with each backslash continuation joined to the line it continues, as the shell
  * reads a command, each by the line it starts on.
  *
  * @param {string} text
+ * @param {boolean} yaml
  */
-const joinedRows = (text) => {
+const joinedRows = (text, yaml) => {
     /** @type {{ text: string, line: number }[]} */
     const rows = [];
     const lines = text.replace(/\r\n/g, '\n').split('\n');
     for (let at = 0; at < lines.length; at += 1) {
         const line = at + 1;
         let joined = lines[at] ?? '';
-        while (/\\[ \t]*$/.test(joined) && at + 1 < lines.length) {
+        const first = joined;
+        while (
+            /\\[ \t]*$/.test(joined) &&
+            at + 1 < lines.length &&
+            continues(first, lines[at + 1] ?? '', yaml)
+        ) {
             at += 1;
             joined = `${joined.replace(/\\[ \t]*$/, '')} ${(lines[at] ?? '').trim()}`;
         }
@@ -905,19 +993,26 @@ const joinedRows = (text) => {
 
 /**
  * How deep in the checkout each line of a YAML file starts, from the `working-directory` that
- * covers it, or the checkout's own folder where none does. A later key, such as a step's own after
- * its job's defaults, takes the lines it covers.
+ * covers it, or the checkout's own folder where none does. A step's own key takes its lines over
+ * the defaults, as a workflow reads them.
  *
  * @param {readonly { text: string }[]} rows
  */
 const startDepths = (rows) => {
     const depths = rows.map(() => 0);
-    rows.forEach(({ text }, index) => {
+    const keys = rows.flatMap(({ text }, index) => {
         const found = WORKING_DIRECTORY.exec(text);
-        if (!found) return;
-        const { start, end } = coveredBy(rows, index, keyIndentOf(found));
-        depths.fill(depthAt(0, found[3] ?? ''), start, end);
+        if (!found) return [];
+        return [
+            { ...coveredBy(rows, index, keyIndentOf(found)), depth: depthAt(0, found[3] ?? '') },
+        ];
     });
+    // Defaults first, so a step's own key takes its lines wherever the defaults sit.
+    for (const { start, end, depth } of [
+        ...keys.filter(({ fallback }) => fallback),
+        ...keys.filter(({ fallback }) => !fallback),
+    ])
+        depths.fill(depth, start, end);
     return depths;
 };
 
@@ -937,7 +1032,7 @@ const yamlReads = (rows) => {
         const depth = depths[at] ?? 0;
         const block = BLOCK.exec(text);
         if (!block) {
-            read.push({ text, line, run: at, depth });
+            read.push({ text, line, run: at, depth, here: false });
             continue;
         }
         const keyIndent = keyIndentOf(block);
@@ -946,8 +1041,8 @@ const yamlReads = (rows) => {
         if (block[3] === '>') {
             const folded = body.map(({ text: part }) => part.trim()).filter(Boolean);
             const key = text.replace(/>[-+0-9]*.*$/, '');
-            read.push({ text: `${key}${folded.join(' ')}`, line, run: at, depth });
-        } else read.push(...body.map((part) => ({ ...part, run: at, depth })));
+            read.push({ text: `${key}${folded.join(' ')}`, line, run: at, depth, here: false });
+        } else read.push(...body.map((part) => ({ ...part, run: at, depth, here: false })));
         at = end - 1;
     }
     return read;
@@ -964,10 +1059,45 @@ const yamlReads = (rows) => {
  * @returns {Read[]}
  */
 const readAsRun = (path, text) => {
-    const rows = joinedRows(text);
-    if (/\.ya?ml$/i.test(path)) return yamlReads(rows);
+    const yaml = /\.ya?ml$/i.test(path);
+    const rows = joinedRows(text, yaml);
+    if (yaml) return heredocsMarked(yamlReads(rows));
     const shell = /\.(?:sh|bash|zsh)$|(?:^|\/)\.husky\/[^/_][^/]*$/.test(path);
-    return rows.map((row, index) => ({ ...row, run: shell ? 0 : index, depth: 0 }));
+    // npm runs a package's scripts in the package's own folder.
+    const depth = /(?:^|\/)package\.json$/.test(path) ? path.split('/').length - 1 : 0;
+    const read = rows.map((row, index) => ({ ...row, run: shell ? 0 : index, depth, here: false }));
+    return shell || isDockerfile(path) ? heredocsMarked(read) : read;
+};
+
+/**
+ * Whether a path names a Dockerfile: `Dockerfile`, `Dockerfile.` followed by a name, or a name
+ * ending in `.Dockerfile`. The prose check holds the same rule, and a test holds the two alike.
+ *
+ * @param {string} path
+ * @returns {boolean}
+ */
+export function isDockerfile(path) {
+    return /^Dockerfile(\..+)?$|\.Dockerfile$/.test(path.slice(path.lastIndexOf('/') + 1));
+}
+
+/**
+ * Lines with each heredoc's body, and the word that ends it, marked, so a `cd` written into the
+ * text a heredoc gives moves no folder.
+ *
+ * @param {Read[]} reads
+ * @returns {Read[]}
+ */
+const heredocsMarked = (reads) => {
+    /** @type {string | undefined} */
+    let ending;
+    return reads.map((read) => {
+        if (ending !== undefined) {
+            if (read.text.trim() === ending) ending = undefined;
+            return { ...read, here: true };
+        }
+        ending = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/.exec(read.text)?.[2];
+        return read;
+    });
 };
 
 /** A call that names npx or npm in code, with the array of options it is given. */
@@ -999,9 +1129,9 @@ const callProblems = (path, text) => {
  * git or URL dependencies allowed, by a flag or an `npm_config_` setting, one that writes a setting
  * to the project's `.npmrc` with npm's config command, an install outside the project without the
  * flags that hold its settings, and a run of npx, or npm's exec, create or init command, that may
- * fetch a package to run it, whether a command runs it or code calls it. Each line is read as the shell
- * reads it, with a continued or folded line joined whole and a `cd` moving the folder the commands
- * after it run in.
+ * fetch a package to run it, whether a command runs it or code calls it. Each line is read as the
+ * shell reads it, with a continued or folded line joined whole and a `cd` moving the folder the
+ * commands after it run in.
  *
  * @param {string} path
  * @param {string} text
@@ -1010,10 +1140,10 @@ const callProblems = (path, text) => {
 export function scriptsOnProblems(path, text) {
     /** @type {number | undefined} */
     let run;
-    const place = { depth: 0 };
+    let place = placeAt(0);
     const problems = readAsRun(path, text).flatMap((read) => {
-        if (read.run !== run) [run, place.depth] = [read.run, read.depth];
-        const problem = lineProblem(read.text, place);
+        if (read.run !== run) [run, place] = [read.run, placeAt(read.depth)];
+        const problem = lineProblem(read.text, read.here ? placeAt(place.depth) : place);
         return problem === undefined
             ? []
             : [

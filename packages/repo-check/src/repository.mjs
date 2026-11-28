@@ -4,20 +4,17 @@
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { join } from 'node:path';
 
-import { dockerfileProblems, npmrcProblems, packageRootsOf, scriptsOnProblems } from './rules.mjs';
+import {
+    dockerfileProblems,
+    isDockerfile,
+    npmrcProblems,
+    packageRootsOf,
+    scriptsOnProblems,
+} from './rules.mjs';
 
-/**
- * Whether a path names a Dockerfile: `Dockerfile`, `Dockerfile.` followed by a name, or a name
- * ending in `.Dockerfile`. The prose check holds the same rule, and a test holds the two alike.
- *
- * @param {string} path
- * @returns {boolean}
- */
-export function isDockerfile(path) {
-    return /^Dockerfile(\..+)?$|\.Dockerfile$/.test(basename(path));
-}
+export { isDockerfile };
 
 /**
  * The top of the git repository a folder sits in.

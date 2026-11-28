@@ -4,6 +4,33 @@ What changed in each version of `@jasonsdevspace/repo-check`, newest first. Unti
 version can fail a build that passed before, with a rule that asks more, and a patch never does, as
 the package's README says. Each version has a release on GitHub with its entry as the notes.
 
+## 0.4.0
+
+The check now reads a GitHub workflow from a checkout's point of view, so an install before the
+repository is checked out, and one outside the folder a checkout puts it in, are each held as
+installs outside the project.
+
+- **Rules.** In a workflow job, every line before the first step that uses `actions/checkout`, or
+  the whole job where no step does, has nothing from the repository in its workspace, so no
+  `.npmrc`, whatever folder a step runs in. An install there is refused unless it turns install
+  scripts off and stops git and URL dependencies, by their flags or by `--offline`. The action's
+  name is read in any case, and only files under `.github/workflows` are read this way. A checkout
+  with a `path` input puts the repository in that folder of the workspace, so every line after it,
+  until the next checkout of the repository or the end of the job, reads that folder as the
+  checkout's root. An install at the workspace itself is held as one outside the project, and one
+  whose `working-directory` or `cd` leads into that folder as inside. A checkout of another
+  repository, named by its `repository` input, leaves the root where it was, and an install in the
+  folder its `path` names is held as outside. A `path` is read only from the keys directly under
+  the step's `with:`, and a path the check cannot read, such as a variable's, leaves every folder
+  outside.
+- **Docs.** The README says how a job without a checkout, a checkout given a `path`, and one of
+  another repository are read.
+- **Tests.** An install in a job with no checkout or before it, at the workspace root after a
+  checkout given a `path`, or in another repository's folder, fails the check, through the rules
+  and through the command. One with no checkout or before it, or at the workspace root after a
+  `path` checkout, passes with the flags or `--offline`, and one in the folder the path names
+  passes.
+
 ## 0.3.0
 
 The check now reads a command as the shell runs it, so an install after `cd` out of the checkout, a

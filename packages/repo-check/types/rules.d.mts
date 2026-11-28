@@ -80,19 +80,21 @@ export type Held = {
 /**
  * The folder the commands of a run are in: how deep in the checkout, as `depthAt` gives it, the
  * depth before each `pushd` not yet undone, the depth before each subshell still open, and whether
- * the line runs where nothing is checked out yet, whatever folder it is in.
+ * the line runs where nothing is checked out yet, whatever folder it is in, and the folder of the
+ * workspace the checkout is in.
  */
 export type Place = {
     depth: number;
     pushed: number[];
     subshells: number[];
     bare: boolean;
+    root: readonly string[];
 };
 /**
  * A line as the shell would read it: the text it runs, the line it starts on, the run it belongs
  * to, whose lines share the folder a `cd` moves into, how deep in the checkout that run starts, and
  * whether it is text a heredoc gives rather than a command, and whether it runs where nothing is
- * checked out yet.
+ * checked out yet, and the folder of the workspace the checkout is in.
  */
 export type Read = {
     text: string;
@@ -101,4 +103,5 @@ export type Read = {
     depth: number;
     here: boolean;
     bare: boolean;
+    root: readonly string[];
 };

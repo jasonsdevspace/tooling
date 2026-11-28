@@ -54,7 +54,10 @@ rather than reading the commands it runs.
   project it runs in. So is any install in a GitHub workflow job before its first step that uses
   `actions/checkout`, or in a job with no such step, whatever folder it runs in, since that job's
   workspace holds nothing from the repository and so no `.npmrc` of its own. Only that action counts
-  as a checkout. A folder counts as inside only where it plainly is: a relative path that stays
+  as a checkout. A checkout given a `path` puts the repository in that folder of the workspace, so
+  the steps after it are read from there: the workspace itself counts as outside, and a
+  `working-directory` or a `cd` from `$GITHUB_WORKSPACE` into that folder as inside. A relative `cd`
+  from outside the checkout is not followed back in, so an install after one carries the flags. A folder counts as inside only where it plainly is: a relative path that stays
   within the checkout, or one that starts from `$GITHUB_WORKSPACE` or `${{ github.workspace }}`. A
   folder named by any other variable, from the root or from the home folder, counts as outside,
   since the check cannot know where it points.

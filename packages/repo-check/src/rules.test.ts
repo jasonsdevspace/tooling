@@ -789,3 +789,40 @@ describe('the review of a job that checks nothing out', () => {
         expect(linesIn('azure-pipelines.yml', job('- script: npm ci'))).toEqual([]);
     });
 });
+
+describe('a checkout given a path', () => {
+    // Each refused word is built from parts, so this file holds none of them whole.
+    const held = ['--ignore', '-scripts --allow', '-git=none --allow', '-remote=none'].join('');
+    const ci = (...steps: string[]) =>
+        scriptsOnProblems(
+            '.github/workflows/ci.yml',
+            [
+                'jobs:',
+                '    a:',
+                '        steps:',
+                '            - uses: actions/checkout@v6',
+                '              with:',
+                '                  path: src',
+                ...steps.map((step) => `            ${step}`),
+            ].join('\n')
+        ).map((problem) => /^[^:]+:(\d+)/.exec(problem)?.[1]);
+
+    it('holds an install at the workspace root outside the project', () => {
+        expect(ci('- run: npm install x')).toEqual(['7']);
+        expect(ci('- run: cd "$GITHUB_WORKSPACE" && npm install x')).toEqual(['7']);
+        expect(ci(`- run: npm install ${held} x`)).toEqual([]);
+    });
+
+    it('reads a step in the folder the path names as inside the checkout', () => {
+        expect(ci('- working-directory: src', '  run: npm ci')).toEqual([]);
+        expect(ci('- working-directory: src/packages/a', '  run: npm ci')).toEqual([]);
+        expect(ci('- working-directory: ${{ github.workspace }}/src', '  run: npm ci')).toEqual([]);
+        expect(ci('- run: cd "$GITHUB_WORKSPACE/src" && npm ci')).toEqual([]);
+        expect(ci('- working-directory: other', '  run: npm ci')).toEqual(['8']);
+        expect(ci('- working-directory: src', '  run: cd .. && npm ci')).toEqual(['8']);
+    });
+
+    it('reads a later checkout without a path from the workspace root again', () => {
+        expect(ci('- uses: actions/checkout@v6', '- run: npm ci')).toEqual([]);
+    });
+});

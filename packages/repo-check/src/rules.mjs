@@ -632,6 +632,13 @@ const operandAt = (/** @type {readonly string[]} */ words, /** @type {number} */
 };
 
 /**
+ * npm's option that says whether npx and its exec command may fetch: `--yes`, `-y`, a prefix of
+ * `--yes` npm expands, each turned around by `no-`, and `--no` alone, which npm reads as
+ * `--no-yes`, with the value given after `=`, if any.
+ */
+const YES = /^(?:-y|--(no)(?:-(?:y|ye|yes))?|--(?:y|ye|yes))(?:=(.*))?$/;
+
+/**
  * Whether npx, or npm's exec command, by its own options before the tool, may fetch what it runs:
  * the last of the options that say whether it may deciding, and fetching when none is given. npx
  * reads `--no-install` as `--no`, and npm's exec command does not, so there it stops nothing.
@@ -645,14 +652,33 @@ const mayFetch = (words, from, throughNpx) => {
     for (let at = from; at < words.length; at += 1) {
         const word = words[at] ?? '';
         if (word === '--' || !word.startsWith('-')) break;
-        if (word === '--no' || word === '--no-yes' || (throughNpx && word === '--no-install'))
-            fetches = false;
-        else if (word === '--yes' || word === '-y') fetches = true;
-        // npm reads no value of --yes but false as false, so only that one stops a fetch.
-        else if (word.startsWith('--yes=')) fetches = word !== '--yes=false';
+        const yes = yesAt(words, at);
+        if (yes) [fetches, at] = [yes.fetches, yes.last];
+        else if (throughNpx && word === '--no-install') fetches = false;
         else if (VALUED.has(word)) at += 1;
     }
     return fetches;
+};
+
+/**
+ * What the yes option at `at` says, if the word there is one: whether it lets a fetch through, and
+ * the last word it takes, past a following `true` or `false`, which npm reads as its value. npm
+ * reads null as no answer, which fetches where nothing can be asked.
+ *
+ * @param {readonly string[]} words
+ * @param {number} at
+ */
+const yesAt = (words, at) => {
+    const yes = YES.exec(words[at] ?? '');
+    if (!yes) return undefined;
+    const given = yes[2];
+    const next = words[at + 1];
+    const takes = given === undefined && (next === 'true' || next === 'false');
+    const value = given !== undefined ? given !== 'false' : !takes || next === 'true';
+    return {
+        fetches: given === 'null' || (yes[1] === undefined ? value : !value),
+        last: takes ? at + 1 : at,
+    };
 };
 
 const FLAG_OFF = new RegExp(`${FLAG}(?![=\\w-])|${FLAG}=(["']?)true\\1(?![\\w-])`, 'i');

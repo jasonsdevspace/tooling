@@ -49,19 +49,20 @@ rather than reading the commands it runs.
   turns install scripts off, and `--allow-git=none` with `--allow-remote=none`, or `--offline`,
   which fetches nothing. The check reads the line, not the environment it runs in, so the flags are
   needed even where an `npm_config_` setting already holds them. Each command on a line is judged by
-  its own words. An install run after `cd` into a folder outside the checkout, or in a workflow step
-  whose `working-directory` is outside it, is held to the same, since npm reads the settings of the
-  project it runs in. So is any install in a GitHub workflow job before its first step that uses
-  `actions/checkout`, or in a job with no such step, whatever folder it runs in, since that job's
-  workspace holds nothing from the repository and so no `.npmrc` of its own. Only that action counts
-  as a checkout. A checkout given a `path` puts the repository in that folder of the workspace, so
-  the steps after it are read from there: the workspace itself counts as outside, and a
-  `working-directory` or a `cd` into that folder as inside. A checkout of another repository, named
-  by its `repository` input, leaves the root where it was, and the folder its `path` names counts
-  as outside. A folder counts as inside only where it plainly is: a relative path that stays within
-  the checkout, or one that starts from `$GITHUB_WORKSPACE` or `${{ github.workspace }}`. A folder
-  named by any other variable, from the root or from the home folder, counts as outside, since the
-  check cannot know where it points.
+  its own words, npm called by a path among them, and `npm audit fix` counts as an install, since it
+  installs what it changes. An install run after `cd` into a folder outside the checkout, inside a
+  command substitution there or not, or in a workflow step whose `working-directory` is outside it,
+  is held to the same, since npm reads the settings of the project it runs in. So is any install in
+  a GitHub workflow job before its first step that uses `actions/checkout`, or in a job with no such
+  step, whatever folder it runs in, since that job's workspace holds nothing from the repository and
+  so no `.npmrc` of its own. Only that action counts as a checkout. A checkout given a `path` puts
+  the repository in that folder of the workspace, so the steps after it are read from there: the
+  workspace itself counts as outside, and a `working-directory` or a `cd` into that folder as
+  inside. A checkout of another repository, named by its `repository` input, leaves the root where
+  it was, and the folder its `path` names counts as outside. A folder counts as inside only where it
+  plainly is: a relative path that stays within the checkout, or one that starts from
+  `$GITHUB_WORKSPACE` or `${{ github.workspace }}`. A folder named by any other variable, from the
+  root or from the home folder, counts as outside, since the check cannot know where it points.
 - **No command fetches a tool to run it.** npx, and npm's `exec` command and its alias `x`, fetch a
   tool that is not installed, and run it, unless told not to, so each is refused unless its own
   options end with `--no`, or with `--no-install` for npx, which reads it as `--no`. npm's `exec`
@@ -69,8 +70,11 @@ rather than reading the commands it runs.
   command given an initializer, always fetch one, so each is refused. A command is read where it
   starts a line, a script or a step, or after a shell keyword such as `if`, a `!`, or a command that
   runs another, such as `xargs`, `timeout`, `nohup`, `env` or `sudo`, so a sentence that names one
-  is passed over unless the word before it is one of those. A call in code that names npx or npm with an array of options, such as
-  `spawnSync('npx', ['--no-install', 'vite'])`, is read by the strings in its array.
+  is passed over unless the word before it is one of those. The command a shell runs from `-c`, as
+  in `sh -c 'npx tool'`, is read as a command of its own, and `--yes` given any value but `false`
+  or `0` lets a fetch through, as npm reads a boolean flag. A call in code that names npx or npm
+  with an array of options, such as `spawnSync('npx', ['--no-install', 'vite'])`, is read by the
+  strings in its array.
 - **Every Dockerfile stage holds all three settings before its first RUN**, whatever that RUN runs,
   since a script it calls may run npm, and before an `ONBUILD RUN` too. A stage holds them when it
   sets `npm_config_ignore_scripts=true`, `npm_config_allow_git=none` and

@@ -503,7 +503,7 @@ const INSTALLS =
     'ci|clean-install|ic|install-clean|isntall-clean|i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|add|it|cit|sit|install-test|install-ci-test|clean-install-test|rebuild|rb|update|up|upgrade|udpate|dedupe|ddp|link|ln';
 
 /** An npm install on a line that names another project with `--prefix` or `-C`. */
-const INSTALL = new RegExp(`(?:^|[\\s;&|(])npm\\s(?:.*\\s)?(?:${INSTALLS})(?=\\s|$)`);
+const INSTALL = new RegExp(`(?:^|[\\s;&|(/])npm\\s(?:.*\\s)?(?:${INSTALLS}|audit\\s+fix)(?=\\s|$)`);
 const ELSEWHERE =
     /\s(?:--prefix(?:=|\s)|-C\s|-g(?=\s|$)|--global(?=[\s=]|$)|--location(?:=|\s+)global\b)/;
 
@@ -645,9 +645,11 @@ const mayFetch = (words, from, throughNpx) => {
     for (let at = from; at < words.length; at += 1) {
         const word = words[at] ?? '';
         if (word === '--' || !word.startsWith('-')) break;
-        if (word === '--no' || word === '--yes=false' || (throughNpx && word === '--no-install'))
-            fetches = false;
+        if (word === '--no' || (throughNpx && word === '--no-install')) fetches = false;
         else if (word === '--yes' || word === '-y') fetches = true;
+        // A boolean flag given a value, which npm reads as false only for false or 0.
+        else if (word.startsWith('--yes='))
+            fetches = !['false', '0', ''].includes(word.slice('--yes='.length).toLowerCase());
         else if (VALUED.has(word)) at += 1;
     }
     return fetches;
@@ -696,13 +698,16 @@ const fetchesToRun = (command) => {
 /** npm's install subcommands, as words. */
 const INSTALL_WORDS = new Set(INSTALLS.split('|'));
 
-/** Whether a command starts with an npm install, past the words that may lead it. */
+/** Whether a command starts with an npm install, `audit fix` among them, past the words that may lead it. */
 const startsInstall = (/** @type {string} */ command) => {
     const words = wordsOf(command);
     const at = startOf(words);
     if (!isTool(words[at] ?? '', 'npm')) return false;
     const sub = operandAt(words, at + 1);
-    return sub >= 0 && INSTALL_WORDS.has(words[sub] ?? '');
+    if (sub < 0) return false;
+    // npm's audit command installs what it changes when given fix.
+    if (words[sub] === 'audit') return words[operandAt(words, sub + 1)] === 'fix';
+    return INSTALL_WORDS.has(words[sub] ?? '');
 };
 
 /**
@@ -869,7 +874,8 @@ const installsOutside = (line, place) => {
     for (const command of line.split(/&&|\|\||;|\||&/)) {
         if (
             ((INSTALL.test(command) && ELSEWHERE.test(command)) ||
-                (!isInside(place.at, place.checkout) && startsInstall(command))) &&
+                (!isInside(place.at, place.checkout) &&
+                    command.split(/\$\(|`|<\(/).some(startsInstall))) &&
             !holdsSettings(command)
         )
             found = true;
@@ -877,6 +883,18 @@ const installsOutside = (line, place) => {
     }
     return found;
 };
+
+/** A shell given a command to run with `-c`, and the command, in double or single quotes. */
+const SHELL_C = /\b(?:sh|bash|zsh|dash|ksh|su)\s+-[a-z]*c\s+(?:"([^"\n]*)"|'([^'\n]*)')/g;
+
+/**
+ * A line with each command a shell runs from `-c` opened into a subshell of its own, so it is read
+ * as a command and a `cd` inside it moves no folder after it.
+ *
+ * @param {string} line
+ */
+const shellsOpened = (line) =>
+    line.replace(SHELL_C, (_, double, single) => `; ( ${double ?? single ?? ''} ) ;`);
 
 /** What a run that may fetch a package to run it lacks. */
 const FETCHES = 'may fetch a package to run it, without --no, or --no-install for npx, to stop it';
@@ -888,11 +906,12 @@ const FETCHES = 'may fetch a package to run it, without --no, or --no-install fo
  * project without the flags that hold its settings. Lets npm fetch from git or a URL, with a flag
  * or a setting given any value but none. Or fetches a package to run it.
  *
- * @param {string} line
+ * @param {string} written
  * @param {Place} place
  * @returns {string | undefined}
  */
-const lineProblem = (line, place) => {
+const lineProblem = (written, place) => {
+    const line = shellsOpened(written);
     const outside = installsOutside(line, place);
     const flagOn =
         FLAG_FALSE.test(line) ||

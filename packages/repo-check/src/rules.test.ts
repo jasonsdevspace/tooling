@@ -885,3 +885,48 @@ describe('the review of a checkout given a path', () => {
         expect(ci(...src, '- run: cd other && npm ci')).toEqual(['7']);
     });
 });
+
+describe("the forms the repositories' readers still caught", () => {
+    // Each refused word is built from parts, so this file holds none of them whole.
+    const held = ['--ignore', '-scripts --allow', '-git=none --allow', '-remote=none'].join('');
+    const at = (line: string) => scriptsOnProblems('ci.yml', `run: ${line}\n`).length;
+
+    it('reads the command a shell runs from -c as a subshell of its own', () => {
+        expect(at("sh -c 'npx tool'")).toBe(1);
+        expect(at('bash -c "npm install -g x"')).toBe(1);
+        expect(at("su -c 'npm i -g x'")).toBe(1);
+        expect(at("sh -c 'npx --no-install tool'")).toBe(0);
+        expect(at(`bash -c "npm install -g ${held} x"`)).toBe(0);
+        expect(at("sh -c 'cd /tmp' && npm ci")).toBe(0);
+        expect(at("sh -c 'cd /tmp && npm ci'")).toBe(1);
+    });
+
+    it('reads --yes given a value as npm reads a boolean flag', () => {
+        expect(at('npx --no-install --yes=true tool')).toBe(1);
+        expect(at('npm exec --no --yes=1 foo')).toBe(1);
+        expect(at('npx --yes=false tool')).toBe(0);
+        expect(at('npx --yes=0 tool')).toBe(0);
+    });
+
+    it('reads npm audit fix as an install', () => {
+        expect(at('cd /tmp && npm audit fix')).toBe(1);
+        expect(at('npm audit fix --prefix /tmp/x')).toBe(1);
+        expect(at('npm audit fix')).toBe(0);
+        expect(at('cd /tmp && npm audit')).toBe(0);
+        expect(at(`cd /tmp && npm audit fix ${held}`)).toBe(0);
+    });
+
+    it('reads an install inside a substitution after cd out of the checkout', () => {
+        expect(at('cd /tmp && echo $(npm ci)')).toBe(1);
+        expect(at('cd /tmp && cat <(npm ci)')).toBe(1);
+        expect(at('cd /tmp && echo `npm ci`')).toBe(1);
+        expect(at('echo $(npm ci)')).toBe(0);
+        expect(at(`cd /tmp && echo $(npm ci ${held})`)).toBe(0);
+    });
+
+    it('reads npm called by a path', () => {
+        expect(at('/usr/local/bin/npm install -g x')).toBe(1);
+        expect(at('cd /tmp && /usr/local/bin/npm ci')).toBe(1);
+        expect(at(`/usr/local/bin/npm install -g ${held} x`)).toBe(0);
+    });
+});

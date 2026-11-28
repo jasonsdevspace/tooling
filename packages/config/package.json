@@ -1,6 +1,6 @@
 {
     "name": "@jasonsdevspace/config",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "The house's shared lint, format and TypeScript settings: ESLint presets for any code, type-aware rules, tests and React hooks, the Prettier config and a strict TypeScript base.",
     "keywords": [
         "eslint-config",

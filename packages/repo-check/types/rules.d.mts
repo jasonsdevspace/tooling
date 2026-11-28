@@ -39,7 +39,9 @@ export function dockerfileProblems(path: string, text: string): string[];
  * git or URL dependencies allowed, by a flag or an `npm_config_` setting, one that writes a setting
  * to the project's `.npmrc` with npm's config command, an install outside the project without the
  * flags that hold its settings, and a run of npx, or npm's exec, create or init command, that may
- * fetch a package to run it.
+ * fetch a package to run it, whether a command runs it or code calls it. Each line is read as the shell
+ * reads it, with a continued or folded line joined whole and a `cd` moving the folder the commands
+ * after it run in.
  *
  * @param {string} path
  * @param {string} text
@@ -66,4 +68,14 @@ export type Held = {
     remote: boolean;
     workdir: string;
     npmrc: string | undefined;
+};
+/**
+ * A line as the shell would read it: the text it runs, the line it starts on, the run it belongs
+ * to, whose lines share the folder a `cd` moves into, and how deep in the checkout that run starts.
+ */
+export type Read = {
+    text: string;
+    line: number;
+    run: number;
+    depth: number;
 };

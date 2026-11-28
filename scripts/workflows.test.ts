@@ -474,8 +474,13 @@ describe('the workflows', () => {
             expect(floor, name).toBeDefined();
             const body = jobs.find(({ id }) => id === `${name}-floor`)?.body ?? '';
             expect(body, name).not.toBe('');
-            // Anywhere in the job, so a heredoc, tee or npm config set is found as a redirect is.
-            const sets = ['allow-git', 'allow-remote'].filter((setting) => body.includes(setting));
+            // Anywhere in the job, so a heredoc, tee or npm config set is found as a redirect is,
+            // but an install's own flags, which the repo check needs on an install outside the
+            // checkout whatever npm runs it.
+            const settings = body.replace(/^.*\bnpm install\b.*$/gm, '');
+            const sets = ['allow-git', 'allow-remote'].filter((setting) =>
+                settings.includes(setting)
+            );
             if (atLeast(versionParts(floor ?? ''), FETCH_SETTINGS_NODE)) {
                 expect(sets, name).toEqual(['allow-git', 'allow-remote']);
             } else {

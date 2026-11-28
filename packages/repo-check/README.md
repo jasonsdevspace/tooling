@@ -49,13 +49,21 @@ rather than reading the commands it runs.
   turns install scripts off, and `--allow-git=none` with `--allow-remote=none`, or `--offline`,
   which fetches nothing. The check reads the line, not the environment it runs in, so the flags are
   needed even where an `npm_config_` setting already holds them. Each command on a line is judged by
-  its own words.
+  its own words. An install run after `cd` into a folder outside the checkout, or in a workflow step
+  whose `working-directory` is outside it, is held to the same, since npm reads the settings of the
+  project it runs in. A folder counts as inside only where it plainly is: a relative path that stays
+  within the checkout, or one that starts from `$GITHUB_WORKSPACE` or `${{ github.workspace }}`. A
+  folder named by any other variable, from the root or from the home folder counts as outside,
+  since the check cannot know where it points.
 - **No command fetches a tool to run it.** npx, and npm's `exec` command and its alias `x`, fetch a
   tool that is not installed, and run it, unless told not to, so each is refused unless its own
   options end with `--no`, or with `--no-install` for npx, which reads it as `--no`. npm's `exec`
   command does not, so there `--no-install` stops nothing. npm's `create` command, and its `init`
   command given an initializer, always fetch one, so each is refused. A command is read where it
-  starts a line, a script or a step, so a sentence that names one is passed over.
+  starts a line, a script or a step, or after a shell keyword such as `if`, a `!`, or a command that
+  runs another, such as `xargs`, `timeout`, `nohup`, `env` or `sudo`, so a sentence that names one
+  is passed over. A call in code that names npx or npm with an array of options, such as
+  `spawnSync('npx', ['--no-install', 'vite'])`, is read by the strings in its array.
 - **Every Dockerfile stage holds all three settings before its first RUN**, whatever that RUN runs,
   since a script it calls may run npm, and before an `ONBUILD RUN` too. A stage holds them when it
   sets `npm_config_ignore_scripts=true`, `npm_config_allow_git=none` and
@@ -101,8 +109,9 @@ still run their intended script if `ignore-scripts` is set". So under the rule:
 
 A project's `.npmrc` covers the installs run in that project. An install pointed elsewhere reads the
 other place's settings instead: a global install, such as `npm install -g`, or one given another
-folder with `--prefix` or `-C`. So it carries the flag that turns install scripts off itself, and an
-install given `--prefix` or `-C` without it is refused.
+folder with `--prefix` or `-C`, or one run after `cd` into a folder outside the checkout. So it
+carries the flag that turns install scripts off itself, and an install outside the project without
+it is refused.
 
 ## What it reads
 
@@ -116,9 +125,13 @@ install given `--prefix` or `-C` without it is refused.
   takes, each `WORKDIR`, each `COPY` and `ADD` that names a `.npmrc`, and each `RUN` and `ONBUILD
 RUN`, with continued lines joined past comment and blank lines, as Docker joins them, and a
   heredoc's body kept with its `RUN`.
-- **Every other text file** the repository tracks, apart from its docs and its tests, a line at a
+- **Every other text file** the repository tracks, apart from its docs and its tests, a command at a
   time, for a setting given another value, a write to the project's `.npmrc`, an install outside the
-  project and a tool fetched to run.
+  project and a tool fetched to run. Lines are read as the shell reads them: a line ending in a
+  backslash is joined to the next, and in a YAML file a folded `>` block is joined into the one line
+  it runs as. A `cd` moves the folder the commands after it run in, through the rest of a line, a
+  literal `|` block or a shell script. A `working-directory` covers the step it sits in, or, under
+  `defaults: run:`, everything those defaults cover.
 - **The npm on the path**, for its version.
 
 It reads every file git tracks and every new one git would add, leaving out what the repository

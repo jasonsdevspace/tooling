@@ -469,3 +469,139 @@ describe('the npm floor', () => {
         expect(npmFloorProblems('12.0.0')).toEqual([]);
     });
 });
+
+describe('commands read as the shell runs them', () => {
+    // Each refused word is built from parts, so this file holds none of them whole.
+    const off = ['--ignore', '-scripts'].join('');
+    const held = `${off} ${['--allow', '-git=none ', '--allow', '-remote=none'].join('')}`;
+    const at = (line: string) => scriptsOnProblems('ci.yml', `run: ${line}\n`).length;
+    const workflow = (text: string) =>
+        scriptsOnProblems('.github/workflows/ci.yml', text).map(
+            (problem) => /^[^:]+:(\d+)/.exec(problem)?.[1]
+        );
+
+    it('holds an install after cd out of the checkout as one outside the project', () => {
+        expect(at('cd "$RUNNER_TEMP/x" && npm install x')).toBe(1);
+        expect(at('cd /tmp && npm i x')).toBe(1);
+        expect(at('cd ~ && npm ci')).toBe(1);
+        expect(at('cd .. && npm ci')).toBe(1);
+        expect(at('cd packages/a && cd ../../.. && npm ci')).toBe(1);
+        expect(at(`cd "$RUNNER_TEMP/x" && npm install ${held} x`)).toBe(0);
+        expect(at(`cd /tmp && npm install ${off} --offline x`)).toBe(0);
+    });
+
+    it('leaves an install after cd into the checkout to the project settings', () => {
+        expect(at('cd packages/site && npm ci')).toBe(0);
+        expect(at('cd packages/site && cd .. && npm ci')).toBe(0);
+        expect(at('cd "$GITHUB_WORKSPACE/demo" && npm ci')).toBe(0);
+        expect(at('cd ${{ github.workspace }} && npm ci')).toBe(0);
+        expect(at('cd /tmp && cd "$GITHUB_WORKSPACE" && npm ci')).toBe(0);
+    });
+
+    it('reads only an install that starts a command after cd, not one a string names', () => {
+        expect(at("cd /tmp && printf 'RUN npm ci\\n' > Dockerfile")).toBe(0);
+        expect(at('cd /tmp && npm run build')).toBe(0);
+    });
+
+    it('carries a cd through the lines of a literal block, and no further', () => {
+        const text = [
+            'steps:',
+            '    - run: |',
+            '          cd "$RUNNER_TEMP/x"',
+            '          npm install x',
+            '    - run: npm ci',
+        ].join('\n');
+        expect(workflow(text)).toEqual(['4']);
+    });
+
+    it('holds a step whose working-directory is outside the checkout as outside the project', () => {
+        const step = (folder: string, command: string) =>
+            workflow(
+                [
+                    'steps:',
+                    '    - name: Install',
+                    `      working-directory: ${folder}`,
+                    `      run: ${command}`,
+                    '    - run: npm ci',
+                ].join('\n')
+            );
+        expect(step('${{ runner.temp }}/x', 'npm install x')).toEqual(['4']);
+        expect(step('${{ runner.temp }}/x', `npm install ${held} x`)).toEqual([]);
+        expect(step('packages/site', 'npm ci')).toEqual([]);
+    });
+
+    it('holds a default working-directory outside the checkout over every step it covers', () => {
+        const text = [
+            'jobs:',
+            '    a:',
+            '        defaults:',
+            '            run:',
+            '                working-directory: /srv/app',
+            '        steps:',
+            '            - run: npm ci',
+            '    b:',
+            '        steps:',
+            '            - run: npm ci',
+        ].join('\n');
+        expect(workflow(text)).toEqual(['7']);
+    });
+
+    it('joins a backslash continuation before reading, and names the line it starts on', () => {
+        expect(workflow('run: npm install \\\n    --prefix /x pkg\n')).toEqual(['1']);
+        expect(workflow('run: npm \\\n    exec tool\n')).toEqual(['1']);
+        expect(workflow(`run: npm install --prefix /x \\\n    ${held} pkg\n`)).toEqual([]);
+    });
+
+    it('joins a folded block into the line it runs as', () => {
+        const text = [
+            'steps:',
+            '    - run: >',
+            '          cd "$RUNNER_TEMP/x" &&',
+            '          npm install x',
+            '    - run: >-',
+            '          npx',
+            '          tool',
+            '    - run: >',
+            '          npx --no-install',
+            '          tool',
+        ].join('\n');
+        expect(workflow(text)).toEqual(['2', '5']);
+    });
+
+    it('finds npx after a shell keyword, a bang or a command that runs another', () => {
+        expect(at('if npx tool; then echo ok; fi')).toBe(1);
+        expect(at('xargs npx tool')).toBe(1);
+        expect(at('xargs -n 1 npx tool')).toBe(1);
+        expect(at('timeout 60 npx tool')).toBe(1);
+        expect(at('timeout -k 5 60s npx tool')).toBe(1);
+        expect(at('nohup npx tool')).toBe(1);
+        expect(at('! npx tool')).toBe(1);
+        expect(at('while npx tool; do sleep 1; done')).toBe(1);
+        expect(at('env -i npx tool')).toBe(1);
+        expect(at('if npx --no-install tool; then echo ok; fi')).toBe(0);
+        expect(at('xargs -n 1 npx --no-install tool')).toBe(0);
+        expect(at('timeout 60 npx --no-install tool')).toBe(0);
+        expect(at('nohup npx --no-install tool')).toBe(0);
+        expect(at('! npx --no-install tool')).toBe(0);
+        expect(at('timeout 60 npm exec --no -- tool')).toBe(0);
+        expect(at('timeout 60 npm exec -- tool')).toBe(1);
+    });
+
+    it('reads a call that names npx in code by the options in its array', () => {
+        const code = (text: string) => scriptsOnProblems('run.mjs', text).length;
+        expect(code("spawnSync('npx', ['--no-install', 'vite'])\n")).toBe(0);
+        expect(code("spawnSync('npx', ['vite', '--no-install'])\n")).toBe(1);
+        expect(code("spawnSync('npx', ['vite'])\n")).toBe(1);
+        expect(code('execFileSync("npx", [\n    "--no-install",\n    "vite",\n])\n')).toBe(0);
+        expect(code('execFileSync("npx", [\n    "vite",\n])\n')).toBe(1);
+        expect(code("spawn('npm', ['exec', '--no', '--', 'vite'])\n")).toBe(0);
+        expect(code("spawn('npm', ['exec', '--', 'vite'])\n")).toBe(1);
+        expect(code("spawn('npm', ['run', 'build'])\n")).toBe(0);
+    });
+
+    it('names the line a call starts on', () => {
+        expect(
+            scriptsOnProblems('run.mjs', "const a = 1;\nspawn('npx', [\n    'vite',\n]);\n")[0]
+        ).toMatch(/^run\.mjs:2 /);
+    });
+});

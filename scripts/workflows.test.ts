@@ -16,6 +16,7 @@ import { join } from 'node:path';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { floorOf } from './floor.mjs';
 import { repositoryFiles } from './repository.mjs';
 
 /*
@@ -457,28 +458,29 @@ describe('the workflows', () => {
         expect(atLeast(versionParts('12.0.0'), NPM_FLOOR)).toBe(true);
     });
 
-    // The first Node whose bundled npm reads allow-git and allow-remote. An older npm warns that
-    // each is an unknown setting and ignores it, so an oldest Node job below this writes neither.
+    // The oldest Node whose bundled npm is at NPM_FLOOR, 11.16.0 in Node 24.18.0, and so reads
+    // allow-git and allow-remote. An older npm warns that each is an unknown setting and ignores
+    // it, so an oldest Node job below this sets neither, and one at or above it sets both.
     const FETCH_SETTINGS_NODE = [24, 18, 0] as const;
 
-    it("write the fetch settings into an oldest Node job's project only where its npm reads them", () => {
+    it('set the fetch settings in an oldest Node job exactly where its npm reads them', () => {
         const ci = workflows.get('.github/workflows/ci.yml') ?? '';
         const jobs = jobsOf(ci);
         for (const name of PACKAGES) {
             const manifest = JSON.parse(
                 readFileSync(new URL(`../packages/${name}/package.json`, import.meta.url), 'utf8')
             ) as { engines?: { node?: string } };
-            const floor = /^>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(manifest.engines?.node ?? '');
-            expect(floor, name).not.toBeNull();
-            const oldest = [1, 2, 3].map((index) => Number(floor?.[index] ?? 0));
+            const floor = floorOf(manifest.engines?.node ?? '');
+            expect(floor, name).toBeDefined();
             const body = jobs.find(({ id }) => id === `${name}-floor`)?.body ?? '';
             expect(body, name).not.toBe('');
-            if (atLeast(oldest, FETCH_SETTINGS_NODE)) continue;
-            const writes = [...body.matchAll(/^.*>\s*\.npmrc\s*$/gm)].map(([line]) => line);
-            expect(
-                writes.filter((line) => /allow-(?:git|remote)/.test(line)),
-                name
-            ).toEqual([]);
+            // Anywhere in the job, so a heredoc, tee or npm config set is found as a redirect is.
+            const sets = ['allow-git', 'allow-remote'].filter((setting) => body.includes(setting));
+            if (atLeast(versionParts(floor ?? ''), FETCH_SETTINGS_NODE)) {
+                expect(sets, name).toEqual(['allow-git', 'allow-remote']);
+            } else {
+                expect(sets, name).toEqual([]);
+            }
         }
     });
 

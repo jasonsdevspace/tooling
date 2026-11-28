@@ -457,14 +457,14 @@ jobs:
             # the presets read and the settings name it from. The project's .npmrc sets only what
             # this Node's npm reads: allow-git and allow-remote take npm 11.14, which an older npm
             # warns of and ignores, and this install fetches only the packed tarball and the peers
-            # at pinned versions from the registry.
+            # at the exact versions this repository pins, from the registry, failing on any other.
             - name: Install the packed config into an empty project
               run: |
                   mkdir "$RUNNER_TEMP/consumer"
                   cd "$RUNNER_TEMP/consumer"
                   printf 'ignore-scripts=true\n' > .npmrc
                   npm init -y
-                  peers=$(node -p "const d = require('$GITHUB_WORKSPACE/package.json').devDependencies; ['eslint', 'typescript-eslint', 'typescript', 'prettier', 'eslint-plugin-react-hooks'].map((name) => name + '@' + d[name]).join(' ')")
+                  peers=$(node -p "const d = require('$GITHUB_WORKSPACE/package.json').devDependencies; ['eslint', 'typescript-eslint', 'typescript', 'prettier', 'eslint-plugin-react-hooks'].map((name) => { if (!/^\d+\.\d+\.\d+$/.test(d[name] ?? '')) throw new Error(name + ' is not pinned to an exact version'); return name + '@' + d[name]; }).join(' ')")
                   npm install --engine-strict --ignore-scripts --save-dev "$RUNNER_TEMP"/jasonsdevspace-config-*.tgz $peers
                   npm pkg set type=module prettier=@jasonsdevspace/config/prettier
                   cat > eslint.config.js <<'JS'

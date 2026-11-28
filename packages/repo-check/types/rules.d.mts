@@ -78,27 +78,40 @@ export type Held = {
     npmrc: string | undefined;
 };
 /**
- * The folder the commands of a run are in: how deep in the checkout, as `depthAt` gives it, the
- * depth before each `pushd` not yet undone, the depth before each subshell still open, and whether
- * the line runs where nothing is checked out yet, whatever folder it is in.
+ * A folder by its names from the workspace, or from the repository's root outside a workflow, or
+ * null for one outside it or one the check cannot place.
+ */
+export type Folder = readonly string[] | null;
+/**
+ * Where a line runs from a checkout's point of view: before any checkout of the repository, so its
+ * workspace holds nothing from it, the folder the repository was checked out in, null where the
+ * check cannot place it, and the folders other repositories were checked out in.
+ */
+export type Checkout = {
+    bare: boolean;
+    root: Folder;
+    foreign: readonly (readonly string[])[];
+};
+/**
+ * Where the commands of a run are: the folder they run in, the folder before each `pushd` not yet
+ * undone, the folder before each subshell still open, and the line's checkout.
  */
 export type Place = {
-    depth: number;
-    pushed: number[];
-    subshells: number[];
-    bare: boolean;
+    at: Folder;
+    pushed: Folder[];
+    subshells: Folder[];
+    checkout: Checkout;
 };
 /**
  * A line as the shell would read it: the text it runs, the line it starts on, the run it belongs
- * to, whose lines share the folder a `cd` moves into, how deep in the checkout that run starts, and
- * whether it is text a heredoc gives rather than a command, and whether it runs where nothing is
- * checked out yet.
+ * to, whose lines share the folder a `cd` moves into, the folder that run starts in, whether it is
+ * text a heredoc gives rather than a command, and where it runs from a checkout's point of view.
  */
 export type Read = {
     text: string;
     line: number;
     run: number;
-    depth: number;
+    start: Folder;
     here: boolean;
-    bare: boolean;
+    checkout: Checkout;
 };

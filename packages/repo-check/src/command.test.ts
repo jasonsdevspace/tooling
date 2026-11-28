@@ -232,6 +232,28 @@ describe('check-installs', () => {
         expect(job(`npm install ${held} x`).status).toBe(0);
     });
 
+    it('reads the steps after a checkout given a path from the folder it names', () => {
+        const job = (step: string) =>
+            runIn({
+                '.github/workflows/ci.yml': [
+                    'jobs:',
+                    '    a:',
+                    '        steps:',
+                    '            - uses: actions/checkout@v6',
+                    '              with:',
+                    '                  path: src',
+                    step,
+                    '',
+                ].join('\n'),
+            });
+        const refused = job('            - run: npm install x');
+        expect(refused.status).toBe(1);
+        expect(refused.stderr).toContain('.github/workflows/ci.yml:7 ');
+        expect(job('            - working-directory: src\n              run: npm ci').status).toBe(
+            0
+        );
+    });
+
     it('reads a call that names npx in code by the options in its array', () => {
         const refused = runIn({ 'scripts/run.mjs': "spawnSync('npx', ['vite']);\n" });
         expect(refused.status).toBe(1);

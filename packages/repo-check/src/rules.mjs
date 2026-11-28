@@ -715,31 +715,83 @@ const holdsSettings = (command) =>
     FLAG_OFF.test(command) &&
     (/\s--offline\b/.test(command) || FETCH_OFF.every((flag) => flag.test(command)));
 
-/** The checkout's own folder, as a workflow names it. */
+/** The workspace, as a workflow names it, the checkout's own folder unless a `path` moves it. */
 const WORKSPACE =
     /^(?:\$\{\{\s*github\.workspace\s*\}\}|\$GITHUB_WORKSPACE|\$\{GITHUB_WORKSPACE\})(?=\/|$)/;
 
 /**
- * How deep in the checkout a folder sits, from how deep the folder before it sat and the folder
- * named, or -1 for one outside it. A folder named by a variable, from the root or from the home
- * folder, counts as outside, since the check cannot know where it points, unless it starts from the
- * checkout's own folder. A relative folder is read from the one before it.
+ * A folder by its names from the workspace, or from the repository's root outside a workflow, or
+ * null for one outside it or one the check cannot place.
  *
- * @param {number} depth
- * @param {string} written
+ * @typedef {readonly string[] | null} Folder
  */
-const depthAt = (depth, written) => {
+
+/**
+ * The folder a path leads to from another, or null where it climbs above the workspace or starts
+ * from a folder the check cannot place.
+ *
+ * @param {Folder} from
+ * @param {string} path
+ * @returns {Folder}
+ */
+const resolved = (from, path) => {
+    if (from === null) return null;
+    const parts = [...from];
+    for (const part of path.split('/')) {
+        if (part === '..') {
+            if (parts.length === 0) return null;
+            parts.pop();
+        } else if (part !== '' && part !== '.') parts.push(part);
+    }
+    return parts;
+};
+
+/**
+ * The folder a `cd` or a `working-directory` names, from the folder before it: one that starts from
+ * the workspace read from there, a relative one from the folder before it, and one named by any
+ * other variable, from the root or from the home folder, null, since the check cannot know where it
+ * points.
+ *
+ * @param {Folder} from
+ * @param {string} written
+ * @returns {Folder}
+ */
+const movedTo = (from, written) => {
     const folder = written.replace(/["']/g, '').trim();
     const workspace = WORKSPACE.exec(folder);
-    if (!workspace && (folder === '' || /^[/~$`-]/.test(folder) || depth < 0)) return -1;
-    let at = workspace ? 0 : depth;
-    for (const part of folder.slice(workspace ? workspace[0].length : 0).split('/')) {
-        if (part === '..') at -= 1;
-        else if (part !== '' && part !== '.') at += 1;
-        if (at < 0) return -1;
-    }
-    return at;
+    if (workspace) return resolved([], folder.slice(workspace[0].length));
+    if (folder === '' || /^[/~$`-]/.test(folder)) return null;
+    return resolved(from, folder);
 };
+
+/** Whether a folder is another or sits within it. */
+const within = (/** @type {readonly string[]} */ folder, /** @type {readonly string[]} */ outer) =>
+    outer.every((name, index) => folder[index] === name);
+
+/**
+ * Where a line runs from a checkout's point of view: before any checkout of the repository, so its
+ * workspace holds nothing from it, the folder the repository was checked out in, null where the
+ * check cannot place it, and the folders other repositories were checked out in.
+ *
+ * @typedef {{ bare: boolean, root: Folder, foreign: readonly (readonly string[])[] }} Checkout
+ */
+
+/** A line with the repository at the workspace's own folder and nothing else checked out. */
+const CHECKED_OUT = Object.freeze({ bare: false, root: [], foreign: [] });
+
+/**
+ * Whether a folder is inside the checkout of the repository: within the folder it was checked out
+ * in, and in none another repository was checked out in.
+ *
+ * @param {Folder} folder
+ * @param {Checkout} checkout
+ */
+const isInside = (folder, { bare, root, foreign }) =>
+    !bare &&
+    folder !== null &&
+    root !== null &&
+    within(folder, root) &&
+    !foreign.some((other) => within(folder, other));
 
 /**
  * What may come before a command on its line: a list item's dash, a key, a Dockerfile's RUN, and a
@@ -759,19 +811,18 @@ const folderOf = (/** @type {string} */ rest) => rest.trim().replace(/^(?:(?:-[L
 const POPD = /^\s*\{?\s*popd\b/;
 
 /**
- * The folder the commands of a run are in: how deep in the checkout, as `depthAt` gives it, the
- * depth before each `pushd` not yet undone, the depth before each subshell still open, and whether
- * the line runs where nothing is checked out yet, whatever folder it is in.
+ * Where the commands of a run are: the folder they run in, the folder before each `pushd` not yet
+ * undone, the folder before each subshell still open, and the line's checkout.
  *
- * @typedef {{ depth: number, pushed: number[], subshells: number[], bare: boolean }} Place
+ * @typedef {{ at: Folder, pushed: Folder[], subshells: Folder[], checkout: Checkout }} Place
  */
 
-/** A place at the depth given, with no `pushd` or subshell open. */
-const placeAt = (/** @type {number} */ depth, bare = false) => ({
-    depth,
+/** A place in the folder given, with no `pushd` or subshell open. */
+const placeAt = (/** @type {Folder} */ at, /** @type {Checkout} */ checkout = CHECKED_OUT) => ({
+    at,
     pushed: [],
     subshells: [],
-    bare,
+    checkout,
 });
 
 /** How many more of one character than of another a text holds, or none. */
@@ -791,15 +842,16 @@ const surplus = (
 const moveBy = (place, command) => {
     const bare = command.replace(KEYED, '');
     const opens = /^\s*\(+/.exec(bare)?.[0].trim().length ?? 0;
-    for (let open = 0; open < opens; open += 1) place.subshells.push(place.depth);
+    for (let open = 0; open < opens; open += 1) place.subshells.push(place.at);
     const inner = bare.replace(/^\s*\(+/, '');
     const cd = CD.exec(inner.replace(/\)+\s*$/, ''));
     if (cd) {
-        if (cd[1] === 'pushd') place.pushed.push(place.depth);
-        place.depth = depthAt(place.depth, folderOf(cd[2] ?? ''));
-    } else if (POPD.test(inner)) place.depth = place.pushed.pop() ?? -1;
+        if (cd[1] === 'pushd') place.pushed.push(place.at);
+        place.at = movedTo(place.at, folderOf(cd[2] ?? ''));
+    } else if (POPD.test(inner))
+        place.at = place.pushed.length > 0 ? (place.pushed.pop() ?? null) : null;
     for (let close = surplus(inner, ')', '('); close > 0; close -= 1)
-        place.depth = place.subshells.pop() ?? place.depth;
+        if (place.subshells.length > 0) place.at = place.subshells.pop() ?? null;
 };
 
 /**
@@ -817,7 +869,7 @@ const installsOutside = (line, place) => {
     for (const command of line.split(/&&|\|\||;|\||&/)) {
         if (
             ((INSTALL.test(command) && ELSEWHERE.test(command)) ||
-                ((place.depth < 0 || place.bare) && startsInstall(command))) &&
+                (!isInside(place.at, place.checkout) && startsInstall(command))) &&
             !holdsSettings(command)
         )
             found = true;
@@ -862,11 +914,10 @@ const lineProblem = (line, place) => {
 
 /**
  * A line as the shell would read it: the text it runs, the line it starts on, the run it belongs
- * to, whose lines share the folder a `cd` moves into, how deep in the checkout that run starts, and
- * whether it is text a heredoc gives rather than a command, and whether it runs where nothing is
- * checked out yet.
+ * to, whose lines share the folder a `cd` moves into, the folder that run starts in, whether it is
+ * text a heredoc gives rather than a command, and where it runs from a checkout's point of view.
  *
- * @typedef {{ text: string, line: number, run: number, depth: number, here: boolean, bare: boolean }} Read
+ * @typedef {{ text: string, line: number, run: number, start: Folder, here: boolean, checkout: Checkout }} Read
  */
 
 /** How far a line is indented, and whether it holds nothing but a comment. */
@@ -1004,17 +1055,55 @@ const joinedRows = (text, yaml) => {
 const CHECKOUT = /^\s*(?:-\s+)?uses:\s*["']?actions\/checkout@/i;
 
 /**
- * Which lines of a GitHub workflow run before anything from the repository is checked out: in each
- * job, every line before the first step that uses `actions/checkout`, or the whole job where none
- * does. Such a line's workspace holds nothing from the repository, so no `.npmrc` of the project's
- * is read there, whatever folder within it a step runs in.
+ * The inputs a step on line `index` gives under its `with:` key, each by its name, read only from
+ * the keys directly under it, so a line inside a block value is never taken for one.
  *
  * @param {readonly { text: string }[]} rows
+ * @param {number} index
+ * @returns {Map<string, string>}
  */
-const bareRows = (rows) => {
-    const bare = rows.map(() => false);
+const inputsOf = (rows, index) => {
+    const keyIndent = itemIndentOf(rows[index]?.text ?? '');
+    const { end } = mappingOf(rows, index, keyIndent);
+    const at = rows.findIndex(
+        ({ text }, row) =>
+            row >= index &&
+            row < end &&
+            /^\s*(?:-\s+)?with:\s*(?:#.*)?$/.test(text) &&
+            (row === index ? itemIndentOf(text) : indentOf(text)) === keyIndent
+    );
+    /** @type {Map<string, string>} */
+    const inputs = new Map();
+    if (at < 0) return inputs;
+    const close = endAfter(rows, at, (text) => isNote(text) || indentOf(text) > keyIndent);
+    const first = rows.slice(at + 1, close).find(({ text }) => !isNote(text));
+    const inner = indentOf(first?.text ?? '');
+    for (const { text } of rows.slice(at + 1, close)) {
+        const found = /^\s*([\w-]+):\s*(.*?)\s*(?:\s#.*)?$/.exec(text);
+        if (found && indentOf(text) === inner)
+            inputs.set(found[1] ?? '', (found[2] ?? '').replace(/^(["'])(.*)\1$/, '$2'));
+    }
+    return inputs;
+};
+
+/**
+ * Where each line of a GitHub workflow runs from a checkout's point of view. In each job, every
+ * line before the first step that checks out the repository, or the whole job where none does, runs
+ * where nothing from it is checked out, so no `.npmrc` of the project's is read there, whatever
+ * folder within the workspace a step runs in. A step that uses `actions/checkout` with no
+ * `repository` input, or with this one's, puts the repository in the folder its `path` names, the
+ * workspace itself without one, for every line from that step to the next such step or the end of
+ * the job. One with another `repository` puts that repository in its `path`, a folder outside the
+ * project, or in place of the workspace without one.
+ *
+ * @param {readonly { text: string }[]} rows
+ * @returns {Checkout[]}
+ */
+const checkoutsOf = (rows) => {
+    /** @type {Checkout[]} */
+    const lines = rows.map(() => CHECKED_OUT);
     const top = rows.findIndex(({ text }) => /^["']?jobs["']?:\s*(?:#.*)?$/.test(text));
-    if (top < 0) return bare;
+    if (top < 0) return lines;
     const end = endAfter(rows, top, (text) => isNote(text) || indentOf(text) > 0);
     const first = rows.slice(top + 1, end).find(({ text }) => !isNote(text));
     const indent = indentOf(first?.text ?? '');
@@ -1022,45 +1111,61 @@ const bareRows = (rows) => {
         const text = rows[at]?.text ?? '';
         if (isNote(text) || indentOf(text) !== indent) continue;
         const close = endAfter(rows, at, (next) => isNote(next) || indentOf(next) > indent);
-        const checkout = rows.findIndex(
-            (row, index) => index > at && index < close && CHECKOUT.test(row.text)
-        );
-        const step =
-            checkout < 0
-                ? close
-                : keyAbove(
-                      rows,
-                      checkout,
-                      (/^\s*(?:-\s+)?/.exec(rows[checkout]?.text ?? '') ?? [''])[0].length
-                  ).start;
-        bare.fill(true, at, step);
+        /** @type {Checkout} */
+        let state = { bare: true, root: [], foreign: [] };
+        for (let row = at; row < close; row += 1) {
+            const line = rows[row]?.text ?? '';
+            if (CHECKOUT.test(line)) {
+                const step = keyAbove(rows, row, (/^\s*(?:-\s+)?/.exec(line) ?? [''])[0].length);
+                state = afterCheckout(state, inputsOf(rows, step.start));
+                for (let back = step.start; back < row; back += 1) lines[back] = state;
+            }
+            lines[row] = state;
+        }
     }
-    return bare;
+    return lines;
 };
 
 /**
- * How deep in the checkout each line of a YAML file starts, from the `working-directory` that
- * covers it, or the checkout's own folder where none does. A step's own key takes its lines over
- * the defaults, as a workflow reads them.
+ * Where lines run after a checkout step given these inputs, from where they ran before it.
+ *
+ * @param {Checkout} before
+ * @param {ReadonlyMap<string, string>} inputs
+ * @returns {Checkout}
+ */
+const afterCheckout = (before, inputs) => {
+    const path = inputs.get('path') ?? '';
+    const folder = /^[/~$`]/.test(path) ? null : resolved([], path);
+    const repository = inputs.get('repository') ?? '';
+    const own = repository === '' || /^\$\{\{\s*github\.repository\s*\}\}$/.test(repository);
+    if (own) return { bare: false, root: folder, foreign: before.foreign };
+    if (folder === null || folder.length === 0) return { ...before, bare: false, root: null };
+    return { ...before, foreign: [...before.foreign, folder] };
+};
+
+/**
+ * The folder each line of a YAML file starts in, from the `working-directory` that covers it, read
+ * from the workspace, or the workspace itself where none does. A step's own key takes its lines
+ * over the defaults, as a workflow reads them.
  *
  * @param {readonly { text: string }[]} rows
+ * @returns {Folder[]}
  */
-const startDepths = (rows) => {
-    const depths = rows.map(() => 0);
+const startFolders = (rows) => {
+    /** @type {Folder[]} */
+    const folders = rows.map(() => []);
     const keys = rows.flatMap(({ text }, index) => {
         const found = WORKING_DIRECTORY.exec(text);
         if (!found) return [];
-        return [
-            { ...coveredBy(rows, index, keyIndentOf(found)), depth: depthAt(0, found[3] ?? '') },
-        ];
+        return [{ ...coveredBy(rows, index, keyIndentOf(found)), folder: found[3] ?? '' }];
     });
     // Defaults first, so a step's own key takes its lines wherever the defaults sit.
-    for (const { start, end, depth } of [
+    for (const { start, end, folder } of [
         ...keys.filter(({ fallback }) => fallback),
         ...keys.filter(({ fallback }) => !fallback),
     ])
-        depths.fill(depth, start, end);
-    return depths;
+        folders.fill(movedTo([], folder), start, end);
+    return folders;
 };
 
 /**
@@ -1072,17 +1177,18 @@ const startDepths = (rows) => {
  * @returns {Read[]}
  */
 const yamlReads = (rows, workflow) => {
-    const depths = startDepths(rows);
-    const bares = workflow ? bareRows(rows) : rows.map(() => false);
+    const checkouts = workflow ? checkoutsOf(rows) : rows.map(() => CHECKED_OUT);
+    const folders = startFolders(rows);
     /** @type {Read[]} */
     const read = [];
     for (let at = 0; at < rows.length; at += 1) {
         const { text, line } = rows[at] ?? { text: '', line: 0 };
-        const depth = depths[at] ?? 0;
-        const bare = bares[at] ?? false;
+        const found = folders[at];
+        const start = found === undefined ? [] : found;
+        const checkout = checkouts[at] ?? CHECKED_OUT;
         const block = BLOCK.exec(text);
         if (!block) {
-            read.push({ text, line, run: at, depth, here: false, bare });
+            read.push({ text, line, run: at, start, here: false, checkout });
             continue;
         }
         const keyIndent = keyIndentOf(block);
@@ -1092,8 +1198,9 @@ const yamlReads = (rows, workflow) => {
             const folded = body.map(({ text: part }) => part.trim()).filter(Boolean);
             const key = text.replace(/>[-+0-9]*.*$/, '');
             const joined = `${key}${folded.join(' ')}`;
-            read.push({ text: joined, line, run: at, depth, here: false, bare });
-        } else read.push(...body.map((part) => ({ ...part, run: at, depth, here: false, bare })));
+            read.push({ text: joined, line, run: at, start, here: false, checkout });
+        } else
+            read.push(...body.map((part) => ({ ...part, run: at, start, here: false, checkout })));
         at = end - 1;
     }
     return read;
@@ -1115,13 +1222,13 @@ const readAsRun = (path, text) => {
     if (yaml) return heredocsMarked(yamlReads(rows, /(?:^|\/)\.github\/workflows\//.test(path)));
     const shell = /\.(?:sh|bash|zsh)$|(?:^|\/)\.husky\/[^/_][^/]*$/.test(path);
     // npm runs a package's scripts in the package's own folder.
-    const depth = /(?:^|\/)package\.json$/.test(path) ? path.split('/').length - 1 : 0;
+    const start = /(?:^|\/)package\.json$/.test(path) ? path.split('/').slice(0, -1) : [];
     const read = rows.map((row, index) => ({
         ...row,
         run: shell ? 0 : index,
-        depth,
+        start,
         here: false,
-        bare: false,
+        checkout: CHECKED_OUT,
     }));
     return shell || isDockerfile(path) ? heredocsMarked(read) : read;
 };
@@ -1197,11 +1304,14 @@ const callProblems = (path, text) => {
 export function scriptsOnProblems(path, text) {
     /** @type {number | undefined} */
     let run;
-    let place = placeAt(0);
+    let place = placeAt([]);
     const problems = readAsRun(path, text).flatMap((read) => {
-        if (read.run !== run) [run, place] = [read.run, placeAt(read.depth)];
-        place.bare = read.bare;
-        const problem = lineProblem(read.text, read.here ? placeAt(place.depth, read.bare) : place);
+        if (read.run !== run) [run, place] = [read.run, placeAt(read.start)];
+        place.checkout = read.checkout;
+        const problem = lineProblem(
+            read.text,
+            read.here ? placeAt(place.at, read.checkout) : place
+        );
         return problem === undefined
             ? []
             : [

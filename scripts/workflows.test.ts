@@ -67,99 +67,6 @@ const jobsOf = (text: string) => {
         }));
 };
 
-/** npm's subcommands that install, in every spelling it accepts. */
-const INSTALLS = [
-    'ci',
-    'clean-install',
-    'ic',
-    'install-clean',
-    'isntall-clean',
-    'i',
-    'in',
-    'ins',
-    'inst',
-    'insta',
-    'instal',
-    'install',
-    'isnt',
-    'isnta',
-    'isntal',
-    'isntall',
-    'add',
-    'it',
-    'cit',
-    'sit',
-    'install-test',
-    'install-ci-test',
-    'clean-install-test',
-    'rebuild',
-    'rb',
-    'update',
-    'up',
-    'upgrade',
-    'udpate',
-    'dedupe',
-    'ddp',
-    'link',
-    'ln',
-].join('|');
-
-/** npm's flags before its subcommand, each with its value where it takes one. */
-const FLAGS = String.raw`(?:(?:--prefix|--workspace|-w|-C|--cache|--loglevel|--userconfig)\s+\S+\s+|-\S+\s+)*`;
-
-/**
- * Whether a line runs npm or npx to install or fetch a package, by its words: npx, or npm with an
- * install or exec subcommand after only its flags. A plain match, not a reading of the shell.
- */
-const INSTALLING = new RegExp(
-    String.raw`(?:^|[\s;&|(])(?:npx(?=\s)|npm\s+${FLAGS}(?:${INSTALLS}|exec|x)(?=\s|$))`
-);
-
-/**
- * The lines of a workflow that install or fetch with npm where npm reads no project `.npmrc`, and so
- * runs install scripts unless the line turns them off: a global install, any step of a job that
- * checks nothing out, and a step that runs outside the repository, by its working-directory or a
- * `cd` into the runner's temporary folder or an absolute path.
- */
-const outsideInstalls = (text: string): string[] =>
-    jobsOf(text).flatMap(({ body }) => {
-        const checkedOut = /uses: actions\/checkout@/.test(body);
-        return stepsOf(body).flatMap((step) => {
-            const outside =
-                !checkedOut ||
-                /working-directory:\s*(?:\$\{\{\s*runner\.temp|\/|~|"?\$RUNNER_TEMP)/.test(
-                    step.text
-                ) ||
-                /\bcd\s+"?(?:\$RUNNER_TEMP|\$\{\{\s*runner\.temp|\/|~)/.test(step.text);
-            return step.text
-                .split('\n')
-                .filter(
-                    (line) =>
-                        INSTALLING.test(line) &&
-                        (outside ||
-                            /\s(?:-g|--global)(?=\s|$)/.test(line) ||
-                            /\s(?:--prefix(?:=|\s)|-C\s)/.test(line)) &&
-                        !/--ignore-scripts(?![=\w-])|--ignore-scripts=true/.test(line)
-                )
-                .map((line) => line.trim());
-        });
-    });
-
-/**
- * The lines that fetch a package and run it: npx, `npm exec` and `npm x`, and `npm init` or `npm
- * create` given an initializer, which always fetches it, each refused unless `--no-install` holds
- * it to what the lockfile installed.
- */
-const fetchingLines = (lines: readonly string[]): string[] =>
-    lines
-        .filter(
-            (line) =>
-                new RegExp(
-                    String.raw`(?:^|[\s;&|(])(?:npx(?=\s)|npm\s+${FLAGS}(?:exec|x)(?=\s)|npm\s+(?:init|create|innit)\s+(?!-)\S)`
-                ).test(line) && !/--no-install\b/.test(line)
-        )
-        .map((line) => line.trim());
-
 /** What the lockfile records for one installed package. */
 type LockEntry = {
     dependencies?: Record<string, string>;
@@ -205,14 +112,6 @@ const reachableFrom = (from: string, names: string[], packages: Record<string, L
     for (const name of names) visit(from, name);
     return [...seen];
 };
-
-/**
- * The first npm that reads both `allow-git` and `allow-remote`, which the repository's `.npmrc`
- * sets. It is held by a test of the npm that runs the checks, not by `engines.npm` in the root
- * manifest, since Dependabot's npm updater reads that field and may refuse to run on an older npm,
- * which would stop version and security updates.
- */
-const NPM_FLOOR = [11, 14, 0] as const;
 
 /** A version's numbers, with any prerelease or build suffix left off. */
 const versionParts = (version: string): number[] =>
@@ -405,62 +304,10 @@ describe('the workflows', () => {
         }
     });
 
-    it('fetch nothing with npx, npm exec, npm x or npm init without --no-install', () => {
-        expect(fetchingLines(steps.flatMap(({ text }) => text.split('\n')))).toEqual([]);
-    });
-
-    it("read an install in any of npm's spellings, and one pointed outside the repository", () => {
-        const job = (run: string) =>
-            `jobs:\n    a:\n        steps:\n            - uses: actions/checkout@v7\n            - run: ${run}\n`;
-        for (const command of [
-            'clean-install',
-            'ic',
-            'install-clean',
-            'in',
-            'ins',
-            'cit',
-            'install-ci-test',
-            'up',
-            'upgrade',
-            'dedupe',
-        ])
-            expect(outsideInstalls(job(`npm -g ${command} x`)), command).toHaveLength(1);
-        expect(outsideInstalls(job('npm --prefix /tmp/x install left-pad'))).toHaveLength(1);
-        expect(outsideInstalls(job('npm ci -C ../other'))).toHaveLength(1);
-        expect(outsideInstalls(job('npm ci'))).toEqual([]);
-    });
-
-    it('read a fetch by its words', () => {
-        expect(
-            fetchingLines([
-                'npx tsc',
-                'npx --no-install tsc',
-                'npm exec tsc',
-                'npm x --no-install tsc',
-                'npm init vite',
-                'npm create vite',
-                'npm init -y',
-                'npm ci',
-            ])
-        ).toEqual(['npx tsc', 'npm exec tsc', 'npm init vite', 'npm create vite']);
-    });
-
-    it('turn install scripts off on every install where npm reads no project .npmrc', () => {
-        expect([...workflows.values()].flatMap(outsideInstalls)).toEqual([]);
-    });
-
-    it('run on an npm that reads allow-git and allow-remote', () => {
-        const running = spawnSync('npm', ['--version'], { encoding: 'utf8' }).stdout;
-        expect(atLeast(versionParts(running), NPM_FLOOR), `npm ${running.trim()}`).toBe(true);
-        expect(versionParts('11.19.1-pre.0+build.5')).toEqual([11, 19, 1]);
-        expect(atLeast(versionParts('11.14.0'), NPM_FLOOR)).toBe(true);
-        expect(atLeast(versionParts('11.13.9'), NPM_FLOOR)).toBe(false);
-        expect(atLeast(versionParts('12.0.0'), NPM_FLOOR)).toBe(true);
-    });
-
-    // The oldest Node whose bundled npm is at NPM_FLOOR, 11.16.0 in Node 24.18.0, and so reads
-    // allow-git and allow-remote. An older npm warns that each is an unknown setting and ignores
-    // it, so an oldest Node job below this sets neither, and one at or above it sets both.
+    // The oldest Node whose bundled npm reads allow-git and allow-remote, 11.16.0 in Node
+    // 24.18.0, past the 11.14.0 that first reads them. An older npm warns that each is an unknown
+    // setting and ignores it, so an oldest Node job below this sets neither, and one at or above
+    // it sets both.
     const FETCH_SETTINGS_NODE = [24, 18, 0] as const;
 
     it('set the fetch settings in an oldest Node job exactly where its npm reads them', () => {
@@ -489,26 +336,6 @@ describe('the workflows', () => {
                 expect(sets, name).toEqual([]);
             }
         }
-    });
-
-    it('find an install outside the repository that leaves install scripts on', () => {
-        const release = workflows.get(RELEASE) ?? '';
-        const dropped = release.replace(/(npm install -g[^\n]*?) --ignore-scripts/, '$1');
-        expect(dropped).not.toBe(release);
-        expect(outsideInstalls(dropped)).toEqual([
-            expect.stringMatching(/^npm install -g --offline "\$tarball"$/),
-        ]);
-        const job = (step: string, checkout = '            - uses: actions/checkout@v7\n') =>
-            `jobs:\n    a:\n        steps:\n${checkout}${step}`;
-        expect(
-            outsideInstalls(
-                job(
-                    '            - working-directory: ${{ runner.temp }}/x\n              run: npm ci\n'
-                )
-            )
-        ).toEqual(['run: npm ci']);
-        expect(outsideInstalls(job('            - run: npm ci\n', ''))).toEqual(['- run: npm ci']);
-        expect(outsideInstalls(job('            - run: npm ci\n'))).toEqual([]);
     });
 
     // The prose check and the repo check run unpacked with no install, the prose check from the

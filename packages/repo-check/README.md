@@ -56,11 +56,12 @@ rather than reading the commands it runs.
   workspace holds nothing from the repository and so no `.npmrc` of its own. Only that action counts
   as a checkout. A checkout given a `path` puts the repository in that folder of the workspace, so
   the steps after it are read from there: the workspace itself counts as outside, and a
-  `working-directory` or a `cd` from `$GITHUB_WORKSPACE` into that folder as inside. A relative `cd`
-  from outside the checkout is not followed back in, so an install after one carries the flags. A folder counts as inside only where it plainly is: a relative path that stays
-  within the checkout, or one that starts from `$GITHUB_WORKSPACE` or `${{ github.workspace }}`. A
-  folder named by any other variable, from the root or from the home folder, counts as outside,
-  since the check cannot know where it points.
+  `working-directory` or a `cd` into that folder as inside. A checkout of another repository, named
+  by its `repository` input, leaves the root where it was, and the folder its `path` names counts
+  as outside. A folder counts as inside only where it plainly is: a relative path that stays within
+  the checkout, or one that starts from `$GITHUB_WORKSPACE` or `${{ github.workspace }}`. A folder
+  named by any other variable, from the root or from the home folder, counts as outside, since the
+  check cannot know where it points.
 - **No command fetches a tool to run it.** npx, and npm's `exec` command and its alias `x`, fetch a
   tool that is not installed, and run it, unless told not to, so each is refused unless its own
   options end with `--no`, or with `--no-install` for npx, which reads it as `--no`. npm's `exec`

@@ -826,3 +826,62 @@ describe('a checkout given a path', () => {
         expect(ci('- uses: actions/checkout@v6', '- run: npm ci')).toEqual([]);
     });
 });
+
+describe('the review of a checkout given a path', () => {
+    const ci = (...steps: string[]) =>
+        scriptsOnProblems(
+            '.github/workflows/ci.yml',
+            [
+                'jobs:',
+                '    a:',
+                '        steps:',
+                ...steps.map((step) => `            ${step}`),
+            ].join('\n')
+        ).map((problem) => /^[^:]+:(\d+)/.exec(problem)?.[1]);
+    const tools = [
+        '- uses: actions/checkout@v6',
+        '- uses: actions/checkout@v6',
+        '  with:',
+        '      repository: someone/tools',
+        '      path: tools',
+    ];
+
+    it('keeps the root where this repository was checked out, after another is checked out', () => {
+        expect(ci(...tools, '- run: npm ci')).toEqual([]);
+    });
+
+    it("holds an install in another repository's folder outside the project", () => {
+        expect(ci(...tools, '- working-directory: tools', '  run: npm ci')).toEqual(['10']);
+        expect(ci(...tools, '- run: cd tools && npm ci')).toEqual(['9']);
+    });
+
+    it('reads a path only from the keys directly under with', () => {
+        expect(
+            ci(
+                '- uses: actions/checkout@v6',
+                '  with:',
+                '      sparse-checkout: |',
+                '          path: x',
+                '- run: npm ci'
+            )
+        ).toEqual([]);
+    });
+
+    it('resolves a path that climbs, as the folders it is compared with are', () => {
+        expect(
+            ci(
+                '- uses: actions/checkout@v6',
+                '  with:',
+                '      path: a/../src',
+                '- working-directory: src',
+                '  run: npm ci'
+            )
+        ).toEqual([]);
+    });
+
+    it('follows a relative cd from the workspace into the checkout', () => {
+        const src = ['- uses: actions/checkout@v6', '  with:', '      path: src'];
+        expect(ci(...src, '- run: cd src && npm ci')).toEqual([]);
+        expect(ci(...src, '- run: cd other && npm ci')).toEqual(['7']);
+    });
+});

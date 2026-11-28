@@ -69,15 +69,17 @@ x'`, and what a command or process substitution runs, are each read as a subshel
   cannot know where it points.
 - **No command fetches a tool to run it.** npx, and npm's `exec` command and its alias `x`, fetch a
   tool that is not installed, and run it, unless told not to, so each is refused unless its own
-  options end with `--no`, or with `--no-install` for npx, which reads it as `--no`. npm's `exec`
-  command does not, so there `--no-install` stops nothing. npm's `create` command, and its `init`
-  command given an initializer, always fetch one, so each is refused. A command is read where it
-  starts a line, a script or a step, or after a shell keyword such as `if`, a `!`, or a command that
-  runs another, such as `xargs`, `timeout`, `nohup`, `env` or `sudo`, so a sentence that names one
-  is passed over unless the word before it is one of those. `--yes` given any value but `false` lets
-  a fetch through, since npm reads no other value as false. A call in code that names npx or npm
-  with an array of options, such as `spawnSync('npx', ['--no-install', 'vite'])`, is read by the
-  strings in its array.
+  options end with `--no` or `--no-yes`, or with `--no-install` for npx, which reads it as `--no`.
+  npm's `exec` command does not, so there `--no-install` stops nothing. npm's `create` command, and
+  its `init` command given an initializer, always fetch one, so each is refused. A command is read
+  where it starts a line, a script or a step, or after a shell keyword such as `if`, a `!`, or a
+  command that runs another, such as `xargs`, `timeout`, `nohup`, `env` or `sudo`, so a sentence
+  that names one is passed over unless the word before it is one of those. The options are read as
+  npm reads them: `--no` stands for `--no-yes`, a prefix of `--yes` that npm expands counts as the
+  whole, `--yes` given any value but `false` after `=` lets a fetch through, since npm reads no
+  other value as false, and a `true` or `false` after one of them is taken as its value. A call in
+  code that names npx or npm with an array of options, such as `spawnSync('npx', ['--no-install',
+'vite'])`, is read by the strings in its array.
 - **Every Dockerfile stage holds all three settings before its first RUN**, whatever that RUN runs,
   since a script it calls may run npm, and before an `ONBUILD RUN` too. A stage holds them when it
   sets `npm_config_ignore_scripts=true`, `npm_config_allow_git=none` and

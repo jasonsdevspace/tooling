@@ -969,3 +969,39 @@ describe('the review of the last forms', () => {
         expect(at('echo $(cd /tmp) && npm ci')).toBe(0);
     });
 });
+
+describe('--no-yes', () => {
+    const at = (line: string) => scriptsOnProblems('ci.yml', `run: ${line}\n`).length;
+
+    it('stops a fetch as npm reads it, the last of the options deciding', () => {
+        expect(at('npx --no-yes tool')).toBe(0);
+        expect(at('npm exec --no-yes -- tool')).toBe(0);
+        expect(at('npx --no-yes --yes tool')).toBe(1);
+        expect(at('npx --yes --no-yes tool')).toBe(0);
+    });
+});
+
+describe('the review of --no-yes', () => {
+    const at = (line: string) => scriptsOnProblems('ci.yml', `run: ${line}\n`).length;
+    const code = (text: string) => scriptsOnProblems('run.mjs', text).length;
+
+    it('takes a following true or false as the value of a yes option, as npm does', () => {
+        expect(at('npx --no-yes false tool')).toBe(1);
+        expect(at('npx --no-yes=false tool')).toBe(1);
+        expect(at('npx --no-yes true tool')).toBe(0);
+        expect(at('npx --yes false tool')).toBe(0);
+        expect(at('npx --no false tool')).toBe(1);
+        expect(at('npx --no true tool')).toBe(0);
+    });
+
+    it('reads a prefix of --yes that npm expands', () => {
+        expect(at('npx --no --ye tool')).toBe(1);
+        expect(at('npx --no-ye tool')).toBe(0);
+    });
+
+    it('reads --no-yes the same way through npm exec and a call in code', () => {
+        expect(at('npm exec --no-yes --yes -- tool')).toBe(1);
+        expect(code("spawnSync('npx', ['--no-yes', 'tool'])\n")).toBe(0);
+        expect(code("spawnSync('npx', ['--no-yes', 'false', 'tool'])\n")).toBe(1);
+    });
+});

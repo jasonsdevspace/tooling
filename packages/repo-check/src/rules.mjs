@@ -503,7 +503,7 @@ const INSTALLS =
     'ci|clean-install|ic|install-clean|isntall-clean|i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|add|it|cit|sit|install-test|install-ci-test|clean-install-test|rebuild|rb|update|up|upgrade|udpate|dedupe|ddp|link|ln';
 
 /** An npm install on a line that names another project with `--prefix` or `-C`. */
-const INSTALL = new RegExp(`(?:^|[\\s;&|(])npm\\s(?:.*\\s)?(?:${INSTALLS})(?=\\s|$)`);
+const INSTALL = new RegExp(`(?:^|[\\s;&|(/])npm\\s(?:.*\\s)?(?:${INSTALLS})(?=\\s|$)`);
 const ELSEWHERE =
     /\s(?:--prefix(?:=|\s)|-C\s|-g(?=\s|$)|--global(?=[\s=]|$)|--location(?:=|\s+)global\b)/;
 
@@ -645,9 +645,10 @@ const mayFetch = (words, from, throughNpx) => {
     for (let at = from; at < words.length; at += 1) {
         const word = words[at] ?? '';
         if (word === '--' || !word.startsWith('-')) break;
-        if (word === '--no' || word === '--yes=false' || (throughNpx && word === '--no-install'))
-            fetches = false;
+        if (word === '--no' || (throughNpx && word === '--no-install')) fetches = false;
         else if (word === '--yes' || word === '-y') fetches = true;
+        // npm reads no value of --yes but false as false, so only that one stops a fetch.
+        else if (word.startsWith('--yes=')) fetches = word !== '--yes=false';
         else if (VALUED.has(word)) at += 1;
     }
     return fetches;
@@ -696,13 +697,35 @@ const fetchesToRun = (command) => {
 /** npm's install subcommands, as words. */
 const INSTALL_WORDS = new Set(INSTALLS.split('|'));
 
-/** Whether a command starts with an npm install, past the words that may lead it. */
+/**
+ * Whether npm's words from `from` on run its audit command with fix, which installs what it
+ * changes, unless it is only a dry run.
+ *
+ * @param {readonly string[]} words
+ * @param {number} from
+ */
+const auditFixes = (words, from) => {
+    const sub = operandAt(words, from);
+    return (
+        words[sub] === 'audit' &&
+        words[operandAt(words, sub + 1)] === 'fix' &&
+        !words.includes('--dry-run')
+    );
+};
+
+/** Whether a command starts with an npm install or `audit fix`, past the words that may lead it. */
 const startsInstall = (/** @type {string} */ command) => {
     const words = wordsOf(command);
     const at = startOf(words);
     if (!isTool(words[at] ?? '', 'npm')) return false;
     const sub = operandAt(words, at + 1);
-    return sub >= 0 && INSTALL_WORDS.has(words[sub] ?? '');
+    return sub >= 0 && (INSTALL_WORDS.has(words[sub] ?? '') || auditFixes(words, at + 1));
+};
+
+/** Whether a command runs npm's `audit fix` anywhere in it, as INSTALL finds an install. */
+const auditsAnywhere = (/** @type {string} */ command) => {
+    const words = wordsOf(command);
+    return words.some((word, at) => isTool(word, 'npm') && auditFixes(words, at + 1));
 };
 
 /**
@@ -868,8 +891,9 @@ const installsOutside = (line, place) => {
     let found = false;
     for (const command of line.split(/&&|\|\||;|\||&/)) {
         if (
-            ((INSTALL.test(command) && ELSEWHERE.test(command)) ||
-                (!isInside(place.at, place.checkout) && startsInstall(command))) &&
+            (((INSTALL.test(command) || auditsAnywhere(command)) && ELSEWHERE.test(command)) ||
+                (!isInside(place.at, place.checkout) &&
+                    command.split(/\$\(|`|[<>]\(/).some(startsInstall))) &&
             !holdsSettings(command)
         )
             found = true;
@@ -877,6 +901,89 @@ const installsOutside = (line, place) => {
     }
     return found;
 };
+
+/** The shells that run a command given them with `-c`, `su` among them. */
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'su']);
+
+/** A quoted text at the start of a string, in double or single quotes. */
+const QUOTED = /^\s*(?:"([^"\n]*)"|'([^'\n]*)')/;
+
+/** Where a command may begin within a line: past a separator, a substitution or a bracket. */
+const COMMAND_START = /&&|\|\||;|\||&|\$\(|`|[<>]?\(/g;
+
+/**
+ * Whether the shell named at `shellAt` starts a command: only words that may lead a command come
+ * between it and the separator before it.
+ *
+ * @param {string} line
+ * @param {number} shellAt
+ * @param {string} name
+ */
+const startsCommand = (line, shellAt, name) => {
+    const before = line.slice(0, shellAt);
+    const cut = Math.max(
+        0,
+        ...[...before.matchAll(COMMAND_START)].map((sep) => sep.index + sep[0].length)
+    );
+    const leading = wordsOf(before.slice(cut));
+    return startOf([...leading, name]) === leading.length;
+};
+
+/**
+ * The command a shell gives with `-c` or `--command`, from the text after the shell's name, past
+ * its options and the user `su` is given, or undefined.
+ *
+ * @param {string} rest
+ * @param {string} name
+ */
+const commandGiven = (rest, name) => {
+    let offset = 0;
+    for (const part of rest.split(/(\s+)/)) {
+        offset += part.length;
+        const word = part.trim();
+        if (word === '') continue;
+        if (/^-[a-z]*c$/.test(word) || word === '--command') {
+            const quoted = QUOTED.exec(rest.slice(offset));
+            return quoted ? (quoted[1] ?? quoted[2] ?? '') : undefined;
+        }
+        if (!word.startsWith('-') && !(name === 'su' && /^[\w.-]+$/.test(word))) return undefined;
+    }
+    return undefined;
+};
+
+/**
+ * The commands a line opens without running them where they are written: what a shell that starts
+ * a command runs from `-c` or `--command`, and what a command or process substitution runs. A `-c`
+ * given a shell that does not start a command, such as one a container runs, or written in a
+ * sentence, is left alone.
+ *
+ * @param {string} line
+ * @returns {string[]}
+ */
+const opened = (line) => {
+    /** @type {string[]} */
+    const found = [];
+    for (const match of line.matchAll(/(?:^|[\s;&|(`])((?:\S*\/)?([a-z]+))(?=\s)/g)) {
+        const name = match[2] ?? '';
+        if (!SHELLS.has(name)) continue;
+        const written = match[1] ?? '';
+        const shellAt = (match.index ?? 0) + match[0].length - written.length;
+        if (!startsCommand(line, shellAt, name)) continue;
+        const given = commandGiven(line.slice(shellAt + written.length), name);
+        if (given !== undefined) found.push(given);
+    }
+    for (const match of line.matchAll(/\$\(([^()]*)\)|`([^`]*)`|[<>]\(([^()]*)\)/g))
+        found.push(match[1] ?? match[2] ?? match[3] ?? '');
+    return found;
+};
+
+/**
+ * A line with each command it opens, as `opened` finds them, read after it as a subshell of its
+ * own, so a `cd` in one moves no folder after it.
+ *
+ * @param {string} line
+ */
+const shellsOpened = (line) => [line, ...opened(line).map((inner) => `( ${inner} )`)].join(' ; ');
 
 /** What a run that may fetch a package to run it lacks. */
 const FETCHES = 'may fetch a package to run it, without --no, or --no-install for npx, to stop it';
@@ -888,11 +995,12 @@ const FETCHES = 'may fetch a package to run it, without --no, or --no-install fo
  * project without the flags that hold its settings. Lets npm fetch from git or a URL, with a flag
  * or a setting given any value but none. Or fetches a package to run it.
  *
- * @param {string} line
+ * @param {string} written
  * @param {Place} place
  * @returns {string | undefined}
  */
-const lineProblem = (line, place) => {
+const lineProblem = (written, place) => {
+    const line = shellsOpened(written);
     const outside = installsOutside(line, place);
     const flagOn =
         FLAG_FALSE.test(line) ||

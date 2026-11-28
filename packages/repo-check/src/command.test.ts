@@ -254,6 +254,26 @@ describe('check-installs', () => {
         );
     });
 
+    it("reads a shell's -c command, --yes given a value, audit fix, a substitution and npm by path", () => {
+        const refused = runIn({
+            '.github/workflows/ci.yml': [
+                'jobs:',
+                '    a:',
+                '        steps:',
+                '            - uses: actions/checkout@v6',
+                "            - run: sh -c 'npx tool'",
+                '            - run: npx --no-install --yes=true tool',
+                '            - run: cd /tmp && npm audit fix',
+                '            - run: cd /tmp && echo $(npm ci)',
+                '            - run: /usr/local/bin/npm install -g x',
+                '',
+            ].join('\n'),
+        });
+        expect(refused.status).toBe(1);
+        for (const line of [5, 6, 7, 8, 9])
+            expect(refused.stderr).toContain(`.github/workflows/ci.yml:${line} `);
+    });
+
     it('reads a call that names npx in code by the options in its array', () => {
         const refused = runIn({ 'scripts/run.mjs': "spawnSync('npx', ['vite']);\n" });
         expect(refused.status).toBe(1);

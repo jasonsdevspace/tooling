@@ -885,3 +885,87 @@ describe('the review of a checkout given a path', () => {
         expect(ci(...src, '- run: cd other && npm ci')).toEqual(['7']);
     });
 });
+
+describe("a shell's -c command, --yes given a value, audit fix, a substitution and npm by path", () => {
+    // Each refused word is built from parts, so this file holds none of them whole.
+    const held = ['--ignore', '-scripts --allow', '-git=none --allow', '-remote=none'].join('');
+    const at = (line: string) => scriptsOnProblems('ci.yml', `run: ${line}\n`).length;
+
+    it('reads the command a shell runs from -c as a subshell of its own', () => {
+        expect(at("sh -c 'npx tool'")).toBe(1);
+        expect(at('bash -c "npm install -g x"')).toBe(1);
+        expect(at("su -c 'npm i -g x'")).toBe(1);
+        expect(at("sh -c 'npx --no-install tool'")).toBe(0);
+        expect(at(`bash -c "npm install -g ${held} x"`)).toBe(0);
+        expect(at("sh -c 'cd /tmp' && npm ci")).toBe(0);
+        expect(at("sh -c 'cd /tmp && npm ci'")).toBe(1);
+    });
+
+    it('lets --yes given any value but false fetch', () => {
+        expect(at('npx --no-install --yes=true tool')).toBe(1);
+        expect(at('npm exec --no --yes=1 foo')).toBe(1);
+        expect(at('npx --yes=false tool')).toBe(0);
+        expect(at('npx --yes=0 tool')).toBe(1);
+    });
+
+    it('reads npm audit fix as an install', () => {
+        expect(at('cd /tmp && npm audit fix')).toBe(1);
+        expect(at('npm audit fix --prefix /tmp/x')).toBe(1);
+        expect(at('npm audit fix')).toBe(0);
+        expect(at('cd /tmp && npm audit')).toBe(0);
+        expect(at(`cd /tmp && npm audit fix ${held}`)).toBe(0);
+    });
+
+    it('reads an install inside a substitution after cd out of the checkout', () => {
+        expect(at('cd /tmp && echo $(npm ci)')).toBe(1);
+        expect(at('cd /tmp && cat <(npm ci)')).toBe(1);
+        expect(at('cd /tmp && echo `npm ci`')).toBe(1);
+        expect(at('echo $(npm ci)')).toBe(0);
+        expect(at(`cd /tmp && echo $(npm ci ${held})`)).toBe(0);
+    });
+
+    it('reads npm called by a path', () => {
+        expect(at('/usr/local/bin/npm install -g x')).toBe(1);
+        expect(at('cd /tmp && /usr/local/bin/npm ci')).toBe(1);
+        expect(at(`/usr/local/bin/npm install -g ${held} x`)).toBe(0);
+    });
+});
+
+describe('the review of the last forms', () => {
+    const held = ['--ignore', '-scripts --allow', '-git=none --allow', '-remote=none'].join('');
+    const at = (line: string) => scriptsOnProblems('ci.yml', `run: ${line}\n`).length;
+
+    it('reads --yes given a value exactly as npm does, false alone stopping a fetch', () => {
+        expect(at('npx --yes=FALSE tool')).toBe(1);
+        expect(at('npx --yes=False tool')).toBe(1);
+        expect(at('npx --yes=null tool')).toBe(1);
+        expect(at('npx --yes=00 tool')).toBe(1);
+        expect(at('npx --yes= tool')).toBe(1);
+    });
+
+    it('opens -c past the options and the user before it', () => {
+        expect(at("su root -c 'npm i -g x'")).toBe(1);
+        expect(at("su - root -c 'npm i -g x'")).toBe(1);
+        expect(at("bash -e -c 'npx tool'")).toBe(1);
+        expect(at("bash --login -c 'npx tool'")).toBe(1);
+        expect(at("su --command 'npx tool'")).toBe(1);
+    });
+
+    it('opens -c only where the shell starts a command', () => {
+        expect(at("docker run node sh -c 'cd /app && npm ci'")).toBe(0);
+        expect(at(`echo "run sh -c 'npx tool' later"`)).toBe(0);
+        expect(at("timeout 60 sh -c 'npx tool'")).toBe(1);
+    });
+
+    it('reads audit fix with options between its words, and not a dry run', () => {
+        expect(at('npm audit --prefix /tmp/x fix')).toBe(1);
+        expect(at('cd /tmp && npm audit fix --dry-run')).toBe(0);
+    });
+
+    it('follows a cd inside a substitution, and reads >( ) as one', () => {
+        expect(at('echo $(cd /tmp && npm ci)')).toBe(1);
+        expect(at('cd /tmp && tee >(npm ci)')).toBe(1);
+        expect(at(`npm install --prefix "$(mktemp -d)" ${held} pkg`)).toBe(0);
+        expect(at('echo $(cd /tmp) && npm ci')).toBe(0);
+    });
+});

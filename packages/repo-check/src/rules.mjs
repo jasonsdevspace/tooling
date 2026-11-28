@@ -994,9 +994,34 @@ const joinedRows = (text, yaml) => {
 };
 
 /**
+ * The lines of each job of a workflow that checks nothing out, as no step of it uses
+ * `actions/checkout`, so it runs in an empty workspace that holds no `.npmrc`.
+ *
+ * @param {readonly { text: string }[]} rows
+ */
+const uncheckedJobs = (rows) => {
+    const top = rows.findIndex(({ text }) => /^jobs:\s*(?:#.*)?$/.test(text));
+    if (top < 0) return [];
+    const end = endAfter(rows, top, (text) => isNote(text) || indentOf(text) > 0);
+    const first = rows.slice(top + 1, end).find(({ text }) => !isNote(text));
+    const indent = indentOf(first?.text ?? '');
+    /** @type {{ start: number, end: number }[]} */
+    const jobs = [];
+    for (let at = top + 1; at < end; at += 1) {
+        const text = rows[at]?.text ?? '';
+        if (isNote(text) || indentOf(text) !== indent) continue;
+        const close = endAfter(rows, at, (next) => isNote(next) || indentOf(next) > indent);
+        const body = rows.slice(at, close).map((row) => row.text);
+        if (!body.some((line) => /^\s*(?:-\s+)?uses:\s*["']?actions\/checkout@/.test(line)))
+            jobs.push({ start: at, end: close });
+    }
+    return jobs;
+};
+
+/**
  * How deep in the checkout each line of a YAML file starts, from the `working-directory` that
- * covers it, or the checkout's own folder where none does. A step's own key takes its lines over
- * the defaults, as a workflow reads them.
+ * covers it, or the checkout's own folder where none does, or outside it for a job that checks
+ * nothing out. A step's own key takes its lines over the defaults, as a workflow reads them.
  *
  * @param {readonly { text: string }[]} rows
  */
@@ -1009,6 +1034,7 @@ const startDepths = (rows) => {
             { ...coveredBy(rows, index, keyIndentOf(found)), depth: depthAt(0, found[3] ?? '') },
         ];
     });
+    for (const { start, end } of uncheckedJobs(rows)) depths.fill(-1, start, end);
     // Defaults first, so a step's own key takes its lines wherever the defaults sit.
     for (const { start, end, depth } of [
         ...keys.filter(({ fallback }) => fallback),

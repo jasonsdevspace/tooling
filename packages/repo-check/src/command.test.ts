@@ -219,6 +219,18 @@ describe('check-installs', () => {
         expect(passed.status).toBe(0);
     });
 
+    it('reads an install in a job that checks nothing out as one outside the project', () => {
+        const held = ['--ignore', '-scripts --allow', '-git=none --allow', '-remote=none'].join('');
+        const job = (run: string) =>
+            runIn({
+                '.github/workflows/ci.yml': `jobs:\n    a:\n        steps:\n            - run: ${run}\n`,
+            });
+        const refused = job('npm install x');
+        expect(refused.status).toBe(1);
+        expect(refused.stderr).toContain('.github/workflows/ci.yml:4 ');
+        expect(job(`npm install ${held} x`).status).toBe(0);
+    });
+
     it('reads a call that names npx in code by the options in its array', () => {
         const refused = runIn({ 'scripts/run.mjs': "spawnSync('npx', ['vite']);\n" });
         expect(refused.status).toBe(1);

@@ -27,8 +27,9 @@ installs outside the project.
   another repository are read.
 - **Tests.** An install in a job with no checkout or before it, at the workspace root after a
   checkout given a `path`, or in another repository's folder, fails the check, through the rules
-  and through the command, and passes with the flags or `--offline`, or in the folder the path
-  names.
+  and through the command. One with no checkout or before it, or at the workspace root after a
+  `path` checkout, passes with the flags or `--offline`, and one in the folder the path names
+  passes.
 
 ## 0.3.0
 

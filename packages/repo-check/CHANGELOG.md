@@ -4,6 +4,30 @@ What changed in each version of `@jasonsdevspace/repo-check`, newest first. Unti
 version can fail a build that passed before, with a rule that asks more, and a patch never does, as
 the package's README says. Each version has a release on GitHub with its entry as the notes.
 
+## 0.3.0
+
+The check now reads a command as the shell runs it, so an install after `cd` out of the checkout, a
+command continued or folded across lines, and an npx after a shell keyword or a runner are each
+judged whole.
+
+- **Rules.** An install run after `cd` into a folder outside the checkout, or in a workflow step,
+  or under defaults, whose `working-directory` is outside it, is held as an install outside the
+  project, refused unless it turns install scripts off and stops git and URL dependencies, by their
+  flags or by `--offline`. A folder counts as inside only where it plainly is: a relative path that
+  stays within the checkout, or one that starts from `$GITHUB_WORKSPACE` or
+  `${{ github.workspace }}`. A line ending in a backslash is joined to the next, and a folded YAML
+  block into the line it runs as, before either is read. A `cd` or `pushd` carries through the rest
+  of its line, a literal YAML block or a shell script, until a `popd` or the end of its subshell,
+  and one in a heredoc's text moves nothing. A package's scripts start in its own folder. npx,
+  and npm's `exec` command and its alias, are found after a shell keyword such as `if`, a `!`, or a
+  command that runs another, such as `xargs`, `timeout`, `nohup`, `env` or `sudo`. A call in code
+  that names npx or npm with an array of options is read by the strings in its array, and named by
+  the line it starts on.
+- **Docs.** The README says how a `cd`, a `working-directory`, a continued or folded line and a call
+  in code are read.
+- **Tests.** Each form has a test through the rules, and a `cd`, a `working-directory`, a continued
+  and a folded line, an npx after a runner and a call in code each have one through the command.
+
 ## 0.2.0
 
 The check now refuses the flags, settings and commands that npm reads ahead of a project's `.npmrc`,

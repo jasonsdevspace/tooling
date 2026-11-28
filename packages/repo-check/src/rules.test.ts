@@ -969,3 +969,14 @@ describe('the review of the last forms', () => {
         expect(at('echo $(cd /tmp) && npm ci')).toBe(0);
     });
 });
+
+describe('--no-yes', () => {
+    const at = (line: string) => scriptsOnProblems('ci.yml', `run: ${line}\n`).length;
+
+    it('stops a fetch as npm reads it, the last of the options deciding', () => {
+        expect(at('npx --no-yes tool')).toBe(0);
+        expect(at('npm exec --no-yes -- tool')).toBe(0);
+        expect(at('npx --no-yes --yes tool')).toBe(1);
+        expect(at('npx --yes --no-yes tool')).toBe(0);
+    });
+});

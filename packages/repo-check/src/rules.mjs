@@ -645,7 +645,8 @@ const mayFetch = (words, from, throughNpx) => {
     for (let at = from; at < words.length; at += 1) {
         const word = words[at] ?? '';
         if (word === '--' || !word.startsWith('-')) break;
-        if (word === '--no' || (throughNpx && word === '--no-install')) fetches = false;
+        if (word === '--no' || word === '--no-yes' || (throughNpx && word === '--no-install'))
+            fetches = false;
         else if (word === '--yes' || word === '-y') fetches = true;
         // npm reads no value of --yes but false as false, so only that one stops a fetch.
         else if (word.startsWith('--yes=')) fetches = word !== '--yes=false';

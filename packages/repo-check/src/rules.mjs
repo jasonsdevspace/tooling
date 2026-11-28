@@ -749,11 +749,13 @@ const KEYED =
     /^\s*(?:-\s+)?(?:"?[\w.:-]+"?:\s+"?)?(?:RUN\s+)?(?:(?:if|then|else|elif|while|until|do|!)\s+)*/;
 
 /**
- * A command that moves into a folder, with the folder it names, whole where a workflow expression
- * names it, and one that moves back to the folder before the last `pushd`.
+ * A command that moves into a folder, with all it gives after the command, a workflow expression
+ * kept whole, and one that moves back to the folder before the last `pushd`.
  */
-const CD =
-    /^\s*\{?\s*(cd|pushd)(?:\s+(?:-[LPe@]\s+|--\s+)*((?:\$\{\{[^}]*\}\}|[^)}])*?))?\s*\}?\s*$/;
+const CD = /^\s*\{?\s*(cd|pushd)(?:\s+(.*))?$/;
+
+/** The folder a `cd` or `pushd` names, past its options. */
+const folderOf = (/** @type {string} */ rest) => rest.trim().replace(/^(?:(?:-[LPe@]|--)\s+)*/, '');
 const POPD = /^\s*\{?\s*popd\b/;
 
 /**
@@ -788,7 +790,7 @@ const moveBy = (place, command) => {
     const cd = CD.exec(inner.replace(/\)+\s*$/, ''));
     if (cd) {
         if (cd[1] === 'pushd') place.pushed.push(place.depth);
-        place.depth = depthAt(place.depth, cd[2] ?? '');
+        place.depth = depthAt(place.depth, folderOf(cd[2] ?? ''));
     } else if (POPD.test(inner)) place.depth = place.pushed.pop() ?? -1;
     for (let close = surplus(inner, ')', '('); close > 0; close -= 1)
         place.depth = place.subshells.pop() ?? place.depth;

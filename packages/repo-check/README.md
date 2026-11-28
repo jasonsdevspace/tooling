@@ -51,7 +51,10 @@ rather than reading the commands it runs.
   needed even where an `npm_config_` setting already holds them. Each command on a line is judged by
   its own words. An install run after `cd` into a folder outside the checkout, or in a workflow step
   whose `working-directory` is outside it, is held to the same, since npm reads the settings of the
-  project it runs in. A folder counts as inside only where it plainly is: a relative path that stays
+  project it runs in. So is any install in a GitHub workflow job before its first step that uses
+  `actions/checkout`, or in a job with no such step, whatever folder it runs in, since that job's
+  workspace holds nothing from the repository and so no `.npmrc` of its own. Only that action counts
+  as a checkout. A folder counts as inside only where it plainly is: a relative path that stays
   within the checkout, or one that starts from `$GITHUB_WORKSPACE` or `${{ github.workspace }}`. A
   folder named by any other variable, from the root or from the home folder, counts as outside,
   since the check cannot know where it points.

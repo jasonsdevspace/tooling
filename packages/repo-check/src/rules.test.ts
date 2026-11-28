@@ -194,7 +194,7 @@ describe('a file that runs commands', () => {
         expect(
             scriptsOnProblems(
                 '.github/workflows/ci.yml',
-                `env:\n    ${named}: true\njobs:\n    a:\n        steps:\n            - run: npm ci ${off}\n`
+                `env:\n    ${named}: true\njobs:\n    a:\n        steps:\n            - uses: actions/checkout@v6\n            - run: npm ci ${off}\n`
             )
         ).toEqual([]);
         expect(
@@ -538,12 +538,14 @@ describe('commands read as the shell runs them', () => {
             '            run:',
             '                working-directory: /srv/app',
             '        steps:',
+            '            - uses: actions/checkout@v6',
             '            - run: npm ci',
             '    b:',
             '        steps:',
+            '            - uses: actions/checkout@v6',
             '            - run: npm ci',
         ].join('\n');
-        expect(workflow(text)).toEqual(['7']);
+        expect(workflow(text)).toEqual(['8']);
     });
 
     it('joins a backslash continuation before reading, and names the line it starts on', () => {
@@ -694,5 +696,96 @@ describe('the review of the shell reading', () => {
         expect(at('sudo --user root npx tool')).toBe(1);
         expect(at("env -S 'npx tool'")).toBe(1);
         expect(at('if cd /tmp; then npm ci; fi')).toBe(1);
+    });
+});
+
+describe('a job that checks nothing out', () => {
+    // Each refused word is built from parts, so this file holds none of them whole.
+    const held = ['--ignore', '-scripts --allow', '-git=none --allow', '-remote=none'].join('');
+    const off = ['--ignore', '-scripts'].join('');
+    const linesIn = (text: string) =>
+        scriptsOnProblems('.github/workflows/ci.yml', text).map(
+            (problem) => /^[^:]+:(\d+)/.exec(problem)?.[1]
+        );
+    const workflow = (a: string[], b: string[]) =>
+        [
+            'on: push',
+            'jobs:',
+            '    a:',
+            '        steps:',
+            ...a,
+            '    b:',
+            '        steps:',
+            ...b,
+        ].join('\n');
+
+    it('holds an install there as one outside the project', () => {
+        const text = workflow(
+            ['            - run: npm install x'],
+            ['            - uses: actions/checkout@abc # v6', '            - run: npm install x']
+        );
+        expect(linesIn(text)).toEqual(['5']);
+    });
+
+    it('passes the install with the flags that hold the settings, or offline', () => {
+        expect(linesIn(workflow([`            - run: npm install ${held} x`], []))).toEqual([]);
+        expect(
+            linesIn(workflow([`            - run: npm install ${off} --offline x`], []))
+        ).toEqual([]);
+    });
+
+    it('leaves a file with no jobs, such as an action, read as before', () => {
+        expect(
+            scriptsOnProblems('action.yml', 'runs:\n    steps:\n        - run: npm ci\n')
+        ).toEqual([]);
+    });
+});
+
+describe('the review of a job that checks nothing out', () => {
+    const linesIn = (path: string, text: string) =>
+        scriptsOnProblems(path, text).map((problem) => /^[^:]+:(\d+)/.exec(problem)?.[1]);
+    const ci = (text: string) => linesIn('.github/workflows/ci.yml', text);
+    const job = (...steps: string[]) =>
+        ['jobs:', '    a:', '        steps:', ...steps.map((step) => `            ${step}`)].join(
+            '\n'
+        );
+
+    it('holds a job outside whatever working-directory covers it', () => {
+        expect(ci(job('- working-directory: sub', '  run: npm install x'))).toEqual(['5']);
+        expect(
+            ci(
+                [
+                    'defaults:',
+                    '    run:',
+                    '        working-directory: app',
+                    job('- run: npm install x'),
+                ].join('\n')
+            )
+        ).toEqual(['7']);
+        expect(ci(job('- working-directory: ${{ github.workspace }}', '  run: npm ci'))).toEqual([
+            '5',
+        ]);
+    });
+
+    it('holds a cd back to the empty workspace outside too', () => {
+        expect(ci(job('- run: cd "$GITHUB_WORKSPACE" && npm install x'))).toEqual(['4']);
+    });
+
+    it('holds a step before the checkout outside, and passes one after it', () => {
+        expect(
+            ci(job('- run: npm install x', '- uses: actions/checkout@v6', '- run: npm install y'))
+        ).toEqual(['4']);
+    });
+
+    it('reads the checkout action in any case, and a quoted jobs key', () => {
+        expect(ci(job('- uses: Actions/Checkout@v6', '- run: npm ci'))).toEqual([]);
+        expect(ci(`"jobs":\n    a:\n        steps:\n            - run: npm ci\n`)).toEqual(['4']);
+    });
+
+    it('reads only a GitHub workflow this way', () => {
+        const circle =
+            'jobs:\n    build:\n        steps:\n            - checkout\n            - run: npm ci\n';
+        expect(linesIn('.circleci/config.yml', circle)).toEqual([]);
+        expect(linesIn('azure-pipelines.yml', job('- script: npm ci'))).toEqual([]);
     });
 });

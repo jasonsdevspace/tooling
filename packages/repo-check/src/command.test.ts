@@ -183,6 +183,51 @@ describe('check-installs', () => {
         expect(fetching.stderr).toContain('.github/workflows/ci.yml:5');
     });
 
+    it('reads a workflow as the shell runs it: cd, working-directory, continued and folded lines', () => {
+        const held = ['--ignore', '-scripts --allow', '-git=none --allow', '-remote=none'].join('');
+        const workflow = (steps: string) =>
+            runIn({ '.github/workflows/ci.yml': `jobs:\n    a:\n        steps:\n${steps}` });
+        const refused = workflow(
+            [
+                '            - run: cd "$RUNNER_TEMP/x" && npm install x',
+                '            - working-directory: ${{ runner.temp }}/x',
+                '              run: npm install x',
+                '            - run: npm install \\',
+                '                  --prefix /x pkg',
+                '            - run: >',
+                '                  cd /tmp &&',
+                '                  npm install x',
+                '            - run: timeout 60 npx tool',
+                '',
+            ].join('\n')
+        );
+        expect(refused.status).toBe(1);
+        for (const line of [4, 6, 7, 9, 12])
+            expect(refused.stderr).toContain(`.github/workflows/ci.yml:${line} `);
+        const passed = workflow(
+            [
+                `            - run: cd "$RUNNER_TEMP/x" && npm install ${held} x`,
+                '            - working-directory: packages/site',
+                '              run: npm ci',
+                `            - run: npm install --prefix /x \\`,
+                `                  ${held} pkg`,
+                '            - run: timeout 60 npx --no-install tool',
+                '',
+            ].join('\n')
+        );
+        expect(passed.stderr).toBe('');
+        expect(passed.status).toBe(0);
+    });
+
+    it('reads a call that names npx in code by the options in its array', () => {
+        const refused = runIn({ 'scripts/run.mjs': "spawnSync('npx', ['vite']);\n" });
+        expect(refused.status).toBe(1);
+        expect(refused.stderr).toContain('scripts/run.mjs:1 ');
+        expect(
+            runIn({ 'scripts/run.mjs': "spawnSync('npx', ['--no-install', 'vite']);\n" }).status
+        ).toBe(0);
+    });
+
     it('exits 2 with how to run it when given an argument or run outside git', () => {
         const given = runIn({}, { args: ['.npmrc'] });
         expect(given.status).toBe(2);

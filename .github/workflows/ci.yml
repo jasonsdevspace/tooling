@@ -138,14 +138,15 @@ jobs:
                   node-version-file: prose-check-floor
 
             # Outside the repository, in a git repository of its own, so the command reads only
-            # what that repository holds, and with install scripts off, as a repository installs it.
+            # what that repository holds, with install scripts off and nothing fetched, since the
+            # tarball has no dependencies and this Node's npm reads neither fetch setting.
             - name: Install the packed prose check into an empty repository
               run: |
                   mkdir "$RUNNER_TEMP/consumer"
                   cd "$RUNNER_TEMP/consumer"
                   git init --quiet
                   npm init -y
-                  npm install --engine-strict --ignore-scripts --save-dev "$RUNNER_TEMP"/jasonsdevspace-prose-check-*.tgz
+                  npm install --engine-strict --ignore-scripts --offline --save-dev "$RUNNER_TEMP"/jasonsdevspace-prose-check-*.tgz
                   printf 'node_modules/\n' > .gitignore
                   printf 'One sentence. Then another.\n' > README.md
 
@@ -297,14 +298,15 @@ jobs:
                   node-version-file: repo-check-floor
 
             # Outside the repository, in a git repository of its own, so the command reads only
-            # what that repository holds, and with install scripts off, as a repository installs it.
+            # what that repository holds, with install scripts off and git and URL dependencies
+            # stopped by the install's own flags, as a repository's settings would stop them.
             - name: Install the packed repo check into an empty repository
               run: |
                   mkdir "$RUNNER_TEMP/consumer"
                   cd "$RUNNER_TEMP/consumer"
                   git init --quiet
                   npm init -y
-                  npm install --engine-strict --ignore-scripts --save-dev "$RUNNER_TEMP"/jasonsdevspace-repo-check-*.tgz
+                  npm install --engine-strict --ignore-scripts --allow-git=none --allow-remote=none --save-dev "$RUNNER_TEMP"/jasonsdevspace-repo-check-*.tgz
                   printf 'node_modules/\n' > .gitignore
                   printf 'ignore-scripts=true\nallow-git=none\nallow-remote=none\n' > .npmrc
                   printf 'FROM node\nCOPY .npmrc package.json ./\nRUN npm ci\n' > Dockerfile
@@ -455,9 +457,11 @@ jobs:
             # Outside the repository, with install scripts off, beside the peers at the versions
             # this repository pins, as a repository installs it. The sample holds each kind of file
             # the presets read and the settings name it from. The project's .npmrc sets only what
-            # this Node's npm reads: allow-git and allow-remote take npm 11.14, which an older npm
-            # warns of and ignores, and this install fetches only the packed tarball and the peers
-            # at the exact versions this repository pins, from the registry, failing on any other.
+            # this Node's npm reads, since npm before 11.14 warns of allow-git and allow-remote and
+            # ignores them. The install names both all the same, since the repo check holds an
+            # install outside the checkout to its own command line. This install fetches only the
+            # packed tarball and the peers at the exact versions this repository pins, from the
+            # registry, failing on any other.
             - name: Install the packed config into an empty project
               run: |
                   mkdir "$RUNNER_TEMP/consumer"
@@ -465,7 +469,7 @@ jobs:
                   printf 'ignore-scripts=true\n' > .npmrc
                   npm init -y
                   peers=$(node -p "const d = require('$GITHUB_WORKSPACE/package.json').devDependencies; ['eslint', 'typescript-eslint', 'typescript', 'prettier', 'eslint-plugin-react-hooks'].map((name) => { if (!/^\d+\.\d+\.\d+$/.test(d[name] ?? '')) throw new Error(name + ' is not pinned to an exact version'); return name + '@' + d[name]; }).join(' ')")
-                  npm install --engine-strict --ignore-scripts --save-dev "$RUNNER_TEMP"/jasonsdevspace-config-*.tgz $peers
+                  npm install --engine-strict --ignore-scripts --allow-git=none --allow-remote=none --save-dev "$RUNNER_TEMP"/jasonsdevspace-config-*.tgz $peers
                   npm pkg set type=module prettier=@jasonsdevspace/config/prettier
                   cat > eslint.config.js <<'JS'
                   import { base, tests, typed } from '@jasonsdevspace/config/eslint';

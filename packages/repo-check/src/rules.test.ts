@@ -469,3 +469,230 @@ describe('the npm floor', () => {
         expect(npmFloorProblems('12.0.0')).toEqual([]);
     });
 });
+
+describe('commands read as the shell runs them', () => {
+    // Each refused word is built from parts, so this file holds none of them whole.
+    const off = ['--ignore', '-scripts'].join('');
+    const held = `${off} ${['--allow', '-git=none ', '--allow', '-remote=none'].join('')}`;
+    const at = (line: string) => scriptsOnProblems('ci.yml', `run: ${line}\n`).length;
+    const workflow = (text: string) =>
+        scriptsOnProblems('.github/workflows/ci.yml', text).map(
+            (problem) => /^[^:]+:(\d+)/.exec(problem)?.[1]
+        );
+
+    it('holds an install after cd out of the checkout as one outside the project', () => {
+        expect(at('cd "$RUNNER_TEMP/x" && npm install x')).toBe(1);
+        expect(at('cd /tmp && npm i x')).toBe(1);
+        expect(at('cd ~ && npm ci')).toBe(1);
+        expect(at('cd .. && npm ci')).toBe(1);
+        expect(at('cd packages/a && cd ../../.. && npm ci')).toBe(1);
+        expect(at(`cd "$RUNNER_TEMP/x" && npm install ${held} x`)).toBe(0);
+        expect(at(`cd /tmp && npm install ${off} --offline x`)).toBe(0);
+    });
+
+    it('leaves an install after cd into the checkout to the project settings', () => {
+        expect(at('cd packages/site && npm ci')).toBe(0);
+        expect(at('cd packages/site && cd .. && npm ci')).toBe(0);
+        expect(at('cd "$GITHUB_WORKSPACE/demo" && npm ci')).toBe(0);
+        expect(at('cd ${{ github.workspace }} && npm ci')).toBe(0);
+        expect(at('cd /tmp && cd "$GITHUB_WORKSPACE" && npm ci')).toBe(0);
+    });
+
+    it('reads only an install that starts a command after cd, not one a string names', () => {
+        expect(at("cd /tmp && printf 'RUN npm ci\\n' > Dockerfile")).toBe(0);
+        expect(at('cd /tmp && npm run build')).toBe(0);
+    });
+
+    it('carries a cd through the lines of a literal block, and no further', () => {
+        const text = [
+            'steps:',
+            '    - run: |',
+            '          cd "$RUNNER_TEMP/x"',
+            '          npm install x',
+            '    - run: npm ci',
+        ].join('\n');
+        expect(workflow(text)).toEqual(['4']);
+    });
+
+    it('holds a step whose working-directory is outside the checkout as outside the project', () => {
+        const step = (folder: string, command: string) =>
+            workflow(
+                [
+                    'steps:',
+                    '    - name: Install',
+                    `      working-directory: ${folder}`,
+                    `      run: ${command}`,
+                    '    - run: npm ci',
+                ].join('\n')
+            );
+        expect(step('${{ runner.temp }}/x', 'npm install x')).toEqual(['4']);
+        expect(step('${{ runner.temp }}/x', `npm install ${held} x`)).toEqual([]);
+        expect(step('packages/site', 'npm ci')).toEqual([]);
+    });
+
+    it('holds a default working-directory outside the checkout over every step it covers', () => {
+        const text = [
+            'jobs:',
+            '    a:',
+            '        defaults:',
+            '            run:',
+            '                working-directory: /srv/app',
+            '        steps:',
+            '            - run: npm ci',
+            '    b:',
+            '        steps:',
+            '            - run: npm ci',
+        ].join('\n');
+        expect(workflow(text)).toEqual(['7']);
+    });
+
+    it('joins a backslash continuation before reading, and names the line it starts on', () => {
+        expect(workflow('run: npm install \\\n    --prefix /x pkg\n')).toEqual(['1']);
+        expect(workflow('run: npm \\\n    exec tool\n')).toEqual(['1']);
+        expect(workflow(`run: npm install --prefix /x \\\n    ${held} pkg\n`)).toEqual([]);
+    });
+
+    it('joins a folded block into the line it runs as', () => {
+        const text = [
+            'steps:',
+            '    - run: >',
+            '          cd "$RUNNER_TEMP/x" &&',
+            '          npm install x',
+            '    - run: >-',
+            '          npx',
+            '          tool',
+            '    - run: >',
+            '          npx --no-install',
+            '          tool',
+        ].join('\n');
+        expect(workflow(text)).toEqual(['2', '5']);
+    });
+
+    it('finds npx after a shell keyword, a bang or a command that runs another', () => {
+        expect(at('if npx tool; then echo ok; fi')).toBe(1);
+        expect(at('xargs npx tool')).toBe(1);
+        expect(at('xargs -n 1 npx tool')).toBe(1);
+        expect(at('timeout 60 npx tool')).toBe(1);
+        expect(at('timeout -k 5 60s npx tool')).toBe(1);
+        expect(at('nohup npx tool')).toBe(1);
+        expect(at('! npx tool')).toBe(1);
+        expect(at('while npx tool; do sleep 1; done')).toBe(1);
+        expect(at('env -i npx tool')).toBe(1);
+        expect(at('if npx --no-install tool; then echo ok; fi')).toBe(0);
+        expect(at('xargs -n 1 npx --no-install tool')).toBe(0);
+        expect(at('timeout 60 npx --no-install tool')).toBe(0);
+        expect(at('nohup npx --no-install tool')).toBe(0);
+        expect(at('! npx --no-install tool')).toBe(0);
+        expect(at('timeout 60 npm exec --no -- tool')).toBe(0);
+        expect(at('timeout 60 npm exec -- tool')).toBe(1);
+    });
+
+    it('reads a call that names npx in code by the options in its array', () => {
+        const code = (text: string) => scriptsOnProblems('run.mjs', text).length;
+        expect(code("spawnSync('npx', ['--no-install', 'vite'])\n")).toBe(0);
+        expect(code("spawnSync('npx', ['vite', '--no-install'])\n")).toBe(1);
+        expect(code("spawnSync('npx', ['vite'])\n")).toBe(1);
+        expect(code('execFileSync("npx", [\n    "--no-install",\n    "vite",\n])\n')).toBe(0);
+        expect(code('execFileSync("npx", [\n    "vite",\n])\n')).toBe(1);
+        expect(code("spawn('npm', ['exec', '--no', '--', 'vite'])\n")).toBe(0);
+        expect(code("spawn('npm', ['exec', '--', 'vite'])\n")).toBe(1);
+        expect(code("spawn('npm', ['run', 'build'])\n")).toBe(0);
+    });
+
+    it('names the line a call starts on', () => {
+        expect(
+            scriptsOnProblems('run.mjs', "const a = 1;\nspawn('npx', [\n    'vite',\n]);\n")[0]
+        ).toMatch(/^run\.mjs:2 /);
+    });
+});
+
+describe('the review of the shell reading', () => {
+    // Each refused word is built from parts, so this file holds none of them whole.
+    const held = ['--ignore', '-scripts --allow', '-git=none --allow', '-remote=none'].join('');
+    const at = (line: string) => scriptsOnProblems('ci.yml', `run: ${line}\n`).length;
+    const linesIn = (path: string, text: string) =>
+        scriptsOnProblems(path, text).map((problem) => /^[^:]+:(\d+)/.exec(problem)?.[1]);
+
+    it('reads a cd into a folder a workflow expression names', () => {
+        expect(at('cd ${{ runner.temp }}/x && npm ci')).toBe(1);
+        expect(at('cd "${{ runner.temp }}/x" && npm ci')).toBe(1);
+        expect(at('cd /tmp && cd ${{ github.workspace }} && npm ci')).toBe(0);
+    });
+
+    it('keeps a substitution inside the install it belongs to', () => {
+        expect(at(`npm install --prefix "$(mktemp -d)" ${held} pkg`)).toBe(0);
+        expect(at(`npm install --prefix \`mktemp -d\` ${held} pkg`)).toBe(0);
+        expect(at('npm install --prefix "$(mktemp -d)" pkg')).toBe(1);
+    });
+
+    it('returns to the folder before a pushd at its popd', () => {
+        expect(linesIn('a.sh', 'pushd packages/a\npopd\nnpm ci\n')).toEqual([]);
+        expect(linesIn('a.sh', 'pushd /tmp\npushd packages\npopd\nnpm ci\n')).toEqual(['4']);
+        expect(linesIn('a.sh', 'popd\nnpm ci\n')).toEqual(['2']);
+    });
+
+    it('ends a cd inside a subshell where the subshell ends', () => {
+        expect(linesIn('a.sh', '(cd /tmp && echo hi)\nnpm ci\n')).toEqual([]);
+        expect(at('(cd /tmp && echo hi); npm ci')).toBe(0);
+        expect(at('(cd /tmp && npm ci)')).toBe(1);
+    });
+
+    it('moves no folder for a cd inside a heredoc body', () => {
+        expect(linesIn('a.sh', "cat > x.sh <<'EOF'\ncd /tmp\nEOF\nnpm ci\n")).toEqual([]);
+        const block = [
+            'steps:',
+            '    - run: |',
+            '          cat > x.sh <<EOF',
+            '          cd /tmp',
+            '          EOF',
+            '          npm ci',
+        ];
+        expect(linesIn('ci.yml', block.join('\n'))).toEqual([]);
+    });
+
+    it("reads a package's script from the package's own folder", () => {
+        const manifest = '{\n    "scripts": {\n        "x": "cd ../.. && npm ci"\n    }\n}\n';
+        expect(linesIn('packages/a/package.json', manifest)).toEqual([]);
+        expect(linesIn('package.json', manifest)).toEqual(['3']);
+    });
+
+    it("lets a step's own working-directory win over its job's defaults, wherever they sit", () => {
+        const text = [
+            'jobs:',
+            '    a:',
+            '        steps:',
+            '            - working-directory: /tmp',
+            '              run: npm ci',
+            '        defaults:',
+            '            run:',
+            '                working-directory: packages/a',
+        ].join('\n');
+        expect(linesIn('ci.yml', text)).toEqual(['5']);
+    });
+
+    it("stops a backslash at a block's last line from taking in the next step", () => {
+        const text = [
+            'steps:',
+            '    - run: |',
+            '          echo a \\',
+            '    - working-directory: /tmp',
+            '      run: npm ci',
+        ].join('\n');
+        expect(linesIn('ci.yml', text)).toEqual(['5']);
+    });
+
+    it('reads a list item with more than one space after its dash', () => {
+        const text = ['steps:', '    -   working-directory: /tmp', '        run: npm ci'].join(
+            '\n'
+        );
+        expect(linesIn('ci.yml', text)).toEqual(['3']);
+    });
+
+    it("finds npx after a runner's long option and its value, env -S and a cd after if", () => {
+        expect(at('timeout --signal KILL 60 npx tool')).toBe(1);
+        expect(at('xargs --max-args 1 npx tool')).toBe(1);
+        expect(at('sudo --user root npx tool')).toBe(1);
+        expect(at("env -S 'npx tool'")).toBe(1);
+        expect(at('if cd /tmp; then npm ci; fi')).toBe(1);
+    });
+});

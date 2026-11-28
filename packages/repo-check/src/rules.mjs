@@ -546,10 +546,75 @@ const VALUED = new Set([
 
 /**
  * The words that may come before a command where it starts a line or a script: a list item's dash,
- * a key such as `run:` or a script's name, a Dockerfile's RUN, a variable set for the command, and
- * the commands that run another, such as `sudo` and `env`.
+ * a key such as `run:` or a script's name, a Dockerfile's RUN, a variable set for the command, a
+ * shell keyword such as `if` or `do`, a `!` or `{`, and the builtins that run the command after
+ * them.
  */
-const LEAD = /^(?:-|[\w.-]+:|RUN|ONBUILD|sudo|exec|env|time|command|[A-Za-z_]\w*=\S*)$/;
+const LEAD =
+    /^(?:-|[\w.-]+:|RUN|ONBUILD|exec|time|command|builtin|if|then|else|elif|while|until|do|!|\{|[A-Za-z_]\w*=\S*)$/;
+
+/**
+ * The commands that run the command named after their own options, each with its options that take
+ * a value as the next word, and whether a duration comes before the command, as one does after
+ * `timeout`. The string `env -S` takes is the command itself, so its words are read as one.
+ */
+const RUNNERS = new Map([
+    [
+        'sudo',
+        {
+            valued: [
+                ...['-u', '-g', '-h', '-p', '-C', '-D', '-r', '-t', '-U', '--user', '--group'],
+                ...['--host', '--prompt', '--chdir', '--role', '--type', '--other-user'],
+                '--close-from',
+            ],
+            duration: false,
+        },
+    ],
+    ['env', { valued: ['-u', '-C', '--unset', '--chdir'], duration: false }],
+    ['nohup', { valued: [], duration: false }],
+    ['nice', { valued: ['-n', '--adjustment'], duration: false }],
+    ['stdbuf', { valued: ['-i', '-o', '-e'], duration: false }],
+    [
+        'xargs',
+        {
+            valued: [
+                ...['-I', '-n', '-P', '-L', '-d', '-a', '-E', '-s', '--max-args', '--max-procs'],
+                ...['--max-lines', '--delimiter', '--arg-file', '--eof', '--max-chars'],
+                '--process-slot-var',
+            ],
+            duration: false,
+        },
+    ],
+    ['timeout', { valued: ['-s', '-k', '--signal', '--kill-after'], duration: true }],
+]);
+
+/**
+ * Where the command in a command's words starts, past the words that lead it and each runner with
+ * its options and duration.
+ *
+ * @param {readonly string[]} words
+ */
+const startOf = (words) => {
+    let at = 0;
+    while (at < words.length) {
+        const word = words[at] ?? '';
+        const runner = RUNNERS.get(word.replace(/^.*\//, ''));
+        if (LEAD.test(word)) at += 1;
+        else if (runner) {
+            at += 1;
+            while ((words[at] ?? '').startsWith('-'))
+                at += runner.valued.includes(words[at] ?? '') ? 2 : 1;
+            if (runner.duration && /^\d+(?:\.\d+)?[smhd]?$/.test(words[at] ?? '')) at += 1;
+        } else return at;
+    }
+    return at;
+};
+
+/** A line split into the commands the shell runs one after another, and where a substitution starts. */
+const commandsOf = (/** @type {string} */ line) => line.split(/&&|\|\||;|\||&|\$\(|`/);
+
+/** A command's words, split at spaces, quotes and the shell's own grouping and redirection. */
+const wordsOf = (/** @type {string} */ command) => command.split(/[\s"'()<>]+/).filter(Boolean);
 
 /** Whether a word runs a tool, by name or by a path that ends in it. */
 const isTool = (/** @type {string} */ word, /** @type {string} */ tool) =>
@@ -588,31 +653,6 @@ const mayFetch = (words, from, throughNpx) => {
     return fetches;
 };
 
-/**
- * Whether a line runs a command that may fetch a package to run it: npx, or npm's exec command or
- * its alias, whose own options leave it free to fetch, npm's create command, or its init command
- * given an initializer, each read only where it starts a command, so a sentence that names one is
- * passed over.
- *
- * @param {string} line
- */
-const fetchesToRun = (line) =>
-    line
-        .split(/&&|\|\||;|\||&|\$\(|`/)
-        .map((command) => command.split(/[\s"'()<>]+/).filter(Boolean))
-        .some((words) => {
-            const at = words.findIndex((word) => !LEAD.test(word));
-            const first = words[at] ?? '';
-            if (isTool(first, 'npx')) return mayFetch(words, at + 1, true);
-            if (!isTool(first, 'npm')) return false;
-            const sub = operandAt(words, at + 1);
-            const subcommand = sub < 0 ? '' : (words[sub] ?? '');
-            if (subcommand === 'exec' || subcommand === 'x') return mayFetch(words, sub + 1, false);
-            if (subcommand === 'create') return true;
-            if (subcommand === 'init' || subcommand === 'innit')
-                return operandAt(words, sub + 1) >= 0;
-            return false;
-        });
 const FLAG_OFF = new RegExp(`${FLAG}(?![=\\w-])|${FLAG}=(["']?)true\\1(?![\\w-])`, 'i');
 
 /** The flags that stop an install fetching from git and from a URL, built from their parts. */
@@ -622,26 +662,166 @@ const FETCH_OFF = ['git', 'remote'].map(
 );
 
 /**
- * Whether a line runs an install outside the project, by `--prefix` or `-C`, or into npm's global
- * folder, without the flags that hold what the project's `.npmrc` would: install scripts off, and
- * git and URL dependencies stopped, by their two flags or by `--offline`, which fetches nothing.
- * Each command on the line is judged by its own words.
+ * Whether npm's words from `from` on, the first past npm's own options being its subcommand, may
+ * fetch a package to run it: its exec command or that command's alias whose own options leave it
+ * free to fetch, its create command, or its init command given an initializer.
+ *
+ * @param {readonly string[]} words
+ * @param {number} from
+ */
+const npmFetches = (words, from) => {
+    const sub = operandAt(words, from);
+    const subcommand = sub < 0 ? '' : (words[sub] ?? '');
+    if (subcommand === 'exec' || subcommand === 'x') return mayFetch(words, sub + 1, false);
+    if (subcommand === 'create') return true;
+    if (subcommand === 'init' || subcommand === 'innit') return operandAt(words, sub + 1) >= 0;
+    return false;
+};
+
+/**
+ * Whether a command runs one that may fetch a package to run it: npx whose own options leave it free
+ * to fetch, or npm as `npmFetches` reads it, each read only where it starts the command, past a
+ * shell keyword or a runner such as `timeout`, so a sentence that names one is passed over.
+ *
+ * @param {string} command
+ */
+const fetchesToRun = (command) => {
+    const words = wordsOf(command);
+    const at = startOf(words);
+    const first = words[at] ?? '';
+    if (isTool(first, 'npx')) return mayFetch(words, at + 1, true);
+    return isTool(first, 'npm') && npmFetches(words, at + 1);
+};
+
+/** npm's install subcommands, as words. */
+const INSTALL_WORDS = new Set(INSTALLS.split('|'));
+
+/** Whether a command starts with an npm install, past the words that may lead it. */
+const startsInstall = (/** @type {string} */ command) => {
+    const words = wordsOf(command);
+    const at = startOf(words);
+    if (!isTool(words[at] ?? '', 'npm')) return false;
+    const sub = operandAt(words, at + 1);
+    return sub >= 0 && INSTALL_WORDS.has(words[sub] ?? '');
+};
+
+/**
+ * Whether a command holds what the project's `.npmrc` would: install scripts off, and git and URL
+ * dependencies stopped, by their two flags or by `--offline`, which fetches nothing.
+ *
+ * @param {string} command
+ */
+const holdsSettings = (command) =>
+    FLAG_OFF.test(command) &&
+    (/\s--offline\b/.test(command) || FETCH_OFF.every((flag) => flag.test(command)));
+
+/** The checkout's own folder, as a workflow names it. */
+const WORKSPACE =
+    /^(?:\$\{\{\s*github\.workspace\s*\}\}|\$GITHUB_WORKSPACE|\$\{GITHUB_WORKSPACE\})(?=\/|$)/;
+
+/**
+ * How deep in the checkout a folder sits, from how deep the folder before it sat and the folder
+ * named, or -1 for one outside it. A folder named by a variable, from the root or from the home
+ * folder, counts as outside, since the check cannot know where it points, unless it starts from the
+ * checkout's own folder. A relative folder is read from the one before it.
+ *
+ * @param {number} depth
+ * @param {string} written
+ */
+const depthAt = (depth, written) => {
+    const folder = written.replace(/["']/g, '').trim();
+    const workspace = WORKSPACE.exec(folder);
+    if (!workspace && (folder === '' || /^[/~$`-]/.test(folder) || depth < 0)) return -1;
+    let at = workspace ? 0 : depth;
+    for (const part of folder.slice(workspace ? workspace[0].length : 0).split('/')) {
+        if (part === '..') at -= 1;
+        else if (part !== '' && part !== '.') at += 1;
+        if (at < 0) return -1;
+    }
+    return at;
+};
+
+/**
+ * What may come before a command on its line: a list item's dash, a key, a Dockerfile's RUN, and a
+ * shell keyword such as `if` or a `!`.
+ */
+const KEYED =
+    /^\s*(?:-\s+)?(?:"?[\w.:-]+"?:\s+"?)?(?:RUN\s+)?(?:(?:if|then|else|elif|while|until|do|!)\s+)*/;
+
+/**
+ * A command that moves into a folder, with all it gives after the command, a workflow expression
+ * kept whole, and one that moves back to the folder before the last `pushd`.
+ */
+const CD = /^\s*\{?\s*(cd|pushd)(?:\s+(.*))?$/;
+
+/** The folder a `cd` or `pushd` names, past its options. */
+const folderOf = (/** @type {string} */ rest) => rest.trim().replace(/^(?:(?:-[LPe@]|--)\s+)*/, '');
+const POPD = /^\s*\{?\s*popd\b/;
+
+/**
+ * The folder the commands of a run are in: how deep in the checkout, as `depthAt` gives it, the
+ * depth before each `pushd` not yet undone, and the depth before each subshell still open.
+ *
+ * @typedef {{ depth: number, pushed: number[], subshells: number[] }} Place
+ */
+
+/** A place at the depth given, with no `pushd` or subshell open. */
+const placeAt = (/** @type {number} */ depth) => ({ depth, pushed: [], subshells: [] });
+
+/** How many more of one character than of another a text holds, or none. */
+const surplus = (
+    /** @type {string} */ text,
+    /** @type {string} */ more,
+    /** @type {string} */ less
+) => Math.max(0, text.split(more).length - text.split(less).length);
+
+/**
+ * Moves a place by one command: into each subshell it opens, into the folder a `cd` or `pushd`
+ * names, back by a `popd`, and out of each subshell it closes, to the folder before it.
+ *
+ * @param {Place} place
+ * @param {string} command
+ */
+const moveBy = (place, command) => {
+    const bare = command.replace(KEYED, '');
+    const opens = /^\s*\(+/.exec(bare)?.[0].trim().length ?? 0;
+    for (let open = 0; open < opens; open += 1) place.subshells.push(place.depth);
+    const inner = bare.replace(/^\s*\(+/, '');
+    const cd = CD.exec(inner.replace(/\)+\s*$/, ''));
+    if (cd) {
+        if (cd[1] === 'pushd') place.pushed.push(place.depth);
+        place.depth = depthAt(place.depth, folderOf(cd[2] ?? ''));
+    } else if (POPD.test(inner)) place.depth = place.pushed.pop() ?? -1;
+    for (let close = surplus(inner, ')', '('); close > 0; close -= 1)
+        place.depth = place.subshells.pop() ?? place.depth;
+};
+
+/**
+ * Whether a line runs an install outside the project, where its `.npmrc` is not read, without the
+ * flags that hold its settings: one that names another project by `--prefix` or `-C`, one into
+ * npm's global folder, and one run in a folder outside the checkout. Each command on the line is
+ * judged by its own words, a substitution kept with the command it sits in, and a `cd` moves the
+ * folder the commands after it run in, which `place` carries from line to line.
  *
  * @param {string} line
+ * @param {Place} place
  */
-const installsOutside = (line) =>
-    line
-        .split(/&&|\|\||;|\||&/)
-        .some(
-            (command) =>
-                INSTALL.test(command) &&
-                ELSEWHERE.test(command) &&
-                (!FLAG_OFF.test(command) ||
-                    !(
-                        /\s--offline\b/.test(command) ||
-                        FETCH_OFF.every((flag) => flag.test(command))
-                    ))
-        );
+const installsOutside = (line, place) => {
+    let found = false;
+    for (const command of line.split(/&&|\|\||;|\||&/)) {
+        if (
+            ((INSTALL.test(command) && ELSEWHERE.test(command)) ||
+                (place.depth < 0 && startsInstall(command))) &&
+            !holdsSettings(command)
+        )
+            found = true;
+        moveBy(place, command);
+    }
+    return found;
+};
+
+/** What a run that may fetch a package to run it lacks. */
+const FETCHES = 'may fetch a package to run it, without --no, or --no-install for npx, to stop it';
 
 /**
  * What a line does that the settings do not hold, or undefined: turns install scripts back on, with
@@ -651,9 +831,11 @@ const installsOutside = (line) =>
  * or a setting given any value but none. Or fetches a package to run it.
  *
  * @param {string} line
+ * @param {Place} place
  * @returns {string | undefined}
  */
-const lineProblem = (line) => {
+const lineProblem = (line, place) => {
+    const outside = installsOutside(line, place);
     const flagOn =
         FLAG_FALSE.test(line) ||
         [...line.matchAll(FLAG_VALUE)].some(([, value = '']) => plain(value) !== 'true');
@@ -661,16 +843,287 @@ const lineProblem = (line) => {
         ([, value = '']) => plain(value) !== 'true'
     );
     if (flagOn || setOn || writesProject(line)) return 'turns install scripts back on';
-    if (installsOutside(line))
+    if (outside)
         return 'installs outside the project, where its .npmrc is not read, without the flags that hold its settings';
     const fetchOn = [
         ...line.matchAll(FETCH_FLAG_VALUE),
         ...line.matchAll(FETCH_SETTING_VALUE),
     ].some(([, value = '']) => plain(value) !== 'none');
     if (fetchOn) return 'lets npm fetch dependencies from git or URLs';
-    if (fetchesToRun(line))
-        return 'may fetch a package to run it, without --no, or --no-install for npx, to stop it';
+    if (commandsOf(line).some(fetchesToRun)) return FETCHES;
     return undefined;
+};
+
+/**
+ * A line as the shell would read it: the text it runs, the line it starts on, the run it belongs
+ * to, whose lines share the folder a `cd` moves into, how deep in the checkout that run starts, and
+ * whether it is text a heredoc gives rather than a command.
+ *
+ * @typedef {{ text: string, line: number, run: number, depth: number, here: boolean }} Read
+ */
+
+/** How far a line is indented, and whether it holds nothing but a comment. */
+const indentOf = (/** @type {string} */ text) => text.length - text.trimStart().length;
+const isNote = (/** @type {string} */ text) => /^\s*(?:#.*)?$/.test(text);
+
+/** How far the first key of a YAML list item sits in, past its dash, or -1 for a line that starts none. */
+const itemIndentOf = (/** @type {string} */ text) => /^\s*-\s+/.exec(text)?.[0].length ?? -1;
+
+/**
+ * Where the YAML mapping holding a key on line `index` at `indent` starts, the indent its lines
+ * sit deeper than, and the line of the key that holds it: -1 for each when the mapping is the
+ * whole file, and the parent -1 when a list item starts it.
+ *
+ * @param {readonly { text: string }[]} rows
+ * @param {number} index
+ * @param {number} indent
+ */
+const keyAbove = (rows, index, indent) => {
+    const own = rows[index]?.text ?? '';
+    if (itemIndentOf(own) >= 0) return { start: index, edge: indentOf(own), parent: -1 };
+    for (let at = index - 1; at >= 0; at -= 1) {
+        const text = rows[at]?.text ?? '';
+        if (isNote(text)) continue;
+        if (itemIndentOf(text) === indent) return { start: at, edge: indentOf(text), parent: -1 };
+        if (indentOf(text) < indent) return { start: at + 1, edge: indentOf(text), parent: at };
+    }
+    return { start: 0, edge: -1, parent: -1 };
+};
+
+/**
+ * The first line after `index` that is no deeper than `edge`, by `deeper`'s reading of a line, or
+ * the end of the file.
+ *
+ * @param {readonly { text: string }[]} rows
+ * @param {number} index
+ * @param {(text: string) => boolean} deeper
+ */
+const endAfter = (rows, index, deeper) => {
+    let end = index + 1;
+    while (end < rows.length && deeper(rows[end]?.text ?? '')) end += 1;
+    return end;
+};
+
+/**
+ * The YAML mapping a key on line `index` at `indent` sits in, as the range of lines it covers, and
+ * the line of the key that holds it, or -1 when a list item starts it or it is the whole file.
+ *
+ * @param {readonly { text: string }[]} rows
+ * @param {number} index
+ * @param {number} indent
+ */
+const mappingOf = (rows, index, indent) => {
+    const { start, edge, parent } = keyAbove(rows, index, indent);
+    const end =
+        edge < 0
+            ? rows.length
+            : endAfter(rows, index, (text) => isNote(text) || indentOf(text) > edge);
+    return { start, end, parent };
+};
+
+/**
+ * The lines a `working-directory` key on line `index` covers: the step it sits in, or, under
+ * `defaults: run:`, the whole of what those defaults cover, with whether it is a default.
+ *
+ * @param {readonly { text: string }[]} rows
+ * @param {number} index
+ * @param {number} indent
+ */
+const coveredBy = (rows, index, indent) => {
+    const own = mappingOf(rows, index, indent);
+    const runKey = rows[own.parent]?.text ?? '';
+    if (!/^\s*run:\s*$/.test(runKey)) return { ...own, fallback: false };
+    const run = mappingOf(rows, own.parent, indentOf(runKey));
+    const defaultsKey = rows[run.parent]?.text ?? '';
+    if (!/^\s*defaults:\s*$/.test(defaultsKey)) return { ...own, fallback: false };
+    return { ...mappingOf(rows, run.parent, indentOf(defaultsKey)), fallback: true };
+};
+
+/** A YAML key whose value is a block, literal with `|` or folded with `>`. */
+const BLOCK = /^(\s*)(-\s+)?[\w-]+:\s*([|>])[-+0-9]*\s*(?:#.*)?$/;
+
+/** A YAML `working-directory` key with the folder it names. */
+const WORKING_DIRECTORY = /^(\s*)(-\s+)?working-directory:\s*(.*?)\s*(?:\s#.*)?$/;
+
+/** How far a YAML key sits in, from the spaces before it and a list item's dash. */
+const keyIndentOf = (/** @type {RegExpExecArray} */ found) =>
+    (found[1] ?? '').length + (found[2] ?? '').length;
+
+/**
+ * Whether a line continues the one before it that ends in a backslash. In a YAML file it does only
+ * where it stays within the same value: deeper than a key's line, and no shallower than a block's
+ * line, so a block's last line never takes in the next key.
+ *
+ * @param {string} first
+ * @param {string} next
+ * @param {boolean} yaml
+ */
+const continues = (first, next, yaml) => {
+    if (!yaml) return true;
+    if (next.trim() === '') return false;
+    const keyed = /^\s*(?:-\s+)?[\w-]+:/.test(first);
+    return keyed ? indentOf(next) > indentOf(first) : indentOf(next) >= indentOf(first);
+};
+
+/**
+ * A file's lines with each backslash continuation joined to the line it continues, as the shell
+ * reads a command, each by the line it starts on.
+ *
+ * @param {string} text
+ * @param {boolean} yaml
+ */
+const joinedRows = (text, yaml) => {
+    /** @type {{ text: string, line: number }[]} */
+    const rows = [];
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    for (let at = 0; at < lines.length; at += 1) {
+        const line = at + 1;
+        let joined = lines[at] ?? '';
+        const first = joined;
+        while (
+            /\\[ \t]*$/.test(joined) &&
+            at + 1 < lines.length &&
+            continues(first, lines[at + 1] ?? '', yaml)
+        ) {
+            at += 1;
+            joined = `${joined.replace(/\\[ \t]*$/, '')} ${(lines[at] ?? '').trim()}`;
+        }
+        rows.push({ text: joined, line });
+    }
+    return rows;
+};
+
+/**
+ * How deep in the checkout each line of a YAML file starts, from the `working-directory` that
+ * covers it, or the checkout's own folder where none does. A step's own key takes its lines over
+ * the defaults, as a workflow reads them.
+ *
+ * @param {readonly { text: string }[]} rows
+ */
+const startDepths = (rows) => {
+    const depths = rows.map(() => 0);
+    const keys = rows.flatMap(({ text }, index) => {
+        const found = WORKING_DIRECTORY.exec(text);
+        if (!found) return [];
+        return [
+            { ...coveredBy(rows, index, keyIndentOf(found)), depth: depthAt(0, found[3] ?? '') },
+        ];
+    });
+    // Defaults first, so a step's own key takes its lines wherever the defaults sit.
+    for (const { start, end, depth } of [
+        ...keys.filter(({ fallback }) => fallback),
+        ...keys.filter(({ fallback }) => !fallback),
+    ])
+        depths.fill(depth, start, end);
+    return depths;
+};
+
+/**
+ * A YAML file's lines as a workflow runs them: a folded block joined into the one line it runs as,
+ * and each line of a literal block in one run.
+ *
+ * @param {readonly { text: string, line: number }[]} rows
+ * @returns {Read[]}
+ */
+const yamlReads = (rows) => {
+    const depths = startDepths(rows);
+    /** @type {Read[]} */
+    const read = [];
+    for (let at = 0; at < rows.length; at += 1) {
+        const { text, line } = rows[at] ?? { text: '', line: 0 };
+        const depth = depths[at] ?? 0;
+        const block = BLOCK.exec(text);
+        if (!block) {
+            read.push({ text, line, run: at, depth, here: false });
+            continue;
+        }
+        const keyIndent = keyIndentOf(block);
+        const end = endAfter(rows, at, (next) => next.trim() === '' || indentOf(next) > keyIndent);
+        const body = rows.slice(at + 1, end);
+        if (block[3] === '>') {
+            const folded = body.map(({ text: part }) => part.trim()).filter(Boolean);
+            const key = text.replace(/>[-+0-9]*.*$/, '');
+            read.push({ text: `${key}${folded.join(' ')}`, line, run: at, depth, here: false });
+        } else read.push(...body.map((part) => ({ ...part, run: at, depth, here: false })));
+        at = end - 1;
+    }
+    return read;
+};
+
+/**
+ * Each line of a file as the shell would read it: a backslash continuation joined to the line it
+ * continues, and, in a YAML file, a folded block joined into the one line it runs as, each line of
+ * a literal block in one run, and each line under a `working-directory` held to start in the
+ * folder it names. A shell script, a git hook among them, is one run.
+ *
+ * @param {string} path
+ * @param {string} text
+ * @returns {Read[]}
+ */
+const readAsRun = (path, text) => {
+    const yaml = /\.ya?ml$/i.test(path);
+    const rows = joinedRows(text, yaml);
+    if (yaml) return heredocsMarked(yamlReads(rows));
+    const shell = /\.(?:sh|bash|zsh)$|(?:^|\/)\.husky\/[^/_][^/]*$/.test(path);
+    // npm runs a package's scripts in the package's own folder.
+    const depth = /(?:^|\/)package\.json$/.test(path) ? path.split('/').length - 1 : 0;
+    const read = rows.map((row, index) => ({ ...row, run: shell ? 0 : index, depth, here: false }));
+    return shell || isDockerfile(path) ? heredocsMarked(read) : read;
+};
+
+/**
+ * Whether a path names a Dockerfile: `Dockerfile`, `Dockerfile.` followed by a name, or a name
+ * ending in `.Dockerfile`. The prose check holds the same rule, and a test holds the two alike.
+ *
+ * @param {string} path
+ * @returns {boolean}
+ */
+export function isDockerfile(path) {
+    return /^Dockerfile(\..+)?$|\.Dockerfile$/.test(path.slice(path.lastIndexOf('/') + 1));
+}
+
+/**
+ * Lines with each heredoc's body, and the word that ends it, marked, so a `cd` written into the
+ * text a heredoc gives moves no folder.
+ *
+ * @param {Read[]} reads
+ * @returns {Read[]}
+ */
+const heredocsMarked = (reads) => {
+    /** @type {string | undefined} */
+    let ending;
+    return reads.map((read) => {
+        if (ending !== undefined) {
+            if (read.text.trim() === ending) ending = undefined;
+            return { ...read, here: true };
+        }
+        ending = /(?<!<)<<-?\s*(["']?)([A-Za-z_]\w*)\1/.exec(read.text)?.[2];
+        return read;
+    });
+};
+
+/** A call that names npx or npm in code, with the array of options it is given. */
+const CALL = /(["'`])(npx|npm)\1\s*,\s*\[([^\]]*)\]/g;
+
+/**
+ * Each call in a file's code that runs npx or npm with an array of options that leaves it free to
+ * fetch a package to run it, read from the strings in the array, each by the line it starts on.
+ *
+ * @param {string} path
+ * @param {string} text
+ * @returns {string[]}
+ */
+const callProblems = (path, text) => {
+    const lines = text.split('\n');
+    return [...text.matchAll(CALL)].flatMap((found) => {
+        const words = [...(found[3] ?? '').matchAll(/(["'`])(.*?)\1/g)].map(
+            ([, , word = '']) => word
+        );
+        const fetches = found[2] === 'npx' ? mayFetch(words, 0, true) : npmFetches(words, 0);
+        if (!fetches) return [];
+        const line = text.slice(0, found.index).split('\n').length;
+        return [`${path}:${line}  ${FETCHES}\n    ${(lines[line - 1] ?? '').trim()}`];
+    });
 };
 
 /**
@@ -678,22 +1131,35 @@ const lineProblem = (line) => {
  * git or URL dependencies allowed, by a flag or an `npm_config_` setting, one that writes a setting
  * to the project's `.npmrc` with npm's config command, an install outside the project without the
  * flags that hold its settings, and a run of npx, or npm's exec, create or init command, that may
- * fetch a package to run it.
+ * fetch a package to run it, whether a command runs it or code calls it. Each line is read as the
+ * shell reads it, with a continued or folded line joined whole and a `cd` moving the folder the
+ * commands after it run in.
  *
  * @param {string} path
  * @param {string} text
  * @returns {string[]}
  */
 export function scriptsOnProblems(path, text) {
-    return text
-        .replace(/\r\n/g, '\n')
-        .split('\n')
-        .flatMap((line, index) => {
-            const problem = lineProblem(line);
-            return problem === undefined
-                ? []
-                : [`${path}:${index + 1}  ${problem}\n    ${line.trim()}`];
-        });
+    /** @type {number | undefined} */
+    let run;
+    let place = placeAt(0);
+    const problems = readAsRun(path, text).flatMap((read) => {
+        if (read.run !== run) [run, place] = [read.run, placeAt(read.depth)];
+        const problem = lineProblem(read.text, read.here ? placeAt(place.depth) : place);
+        return problem === undefined
+            ? []
+            : [
+                  {
+                      line: read.line,
+                      problem: `${path}:${read.line}  ${problem}\n    ${read.text.trim()}`,
+                  },
+              ];
+    });
+    const calls = callProblems(path, text.replace(/\r\n/g, '\n')).map((problem) => ({
+        line: Number(/:(\d+) /.exec(problem)?.[1] ?? 0),
+        problem,
+    }));
+    return [...problems, ...calls].sort((a, b) => a.line - b.line).map(({ problem }) => problem);
 }
 
 /** The first npm that reads `allow-git` and `allow-remote`, which the settings rely on. */

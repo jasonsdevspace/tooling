@@ -6,20 +6,24 @@ the package's README says. Each version has a release on GitHub with its entry a
 
 ## 0.5.0
 
-The check now reads the command a shell runs from `-c`, what a substitution runs, `--yes` given a
-value, `npm audit fix`, and npm called by a path.
+The check now reads the command a shell runs from `-c`, what a substitution runs, the options that
+say whether npx may fetch as npm reads them, `npm audit fix`, and npm called by a path.
 
 - **Rules.** The command a shell that starts a command runs from `-c` or `--command`, as in
   `sh -c`, `bash -e -c` or `su root -c`, and what a command or process substitution runs, are each
   read as a subshell of their own, so a fetch or an install in one is judged and a `cd` in one moves
   no folder after it. A `-c` given a shell a container runs, or written in a sentence, is left
-  alone. `--yes` given any value but `false` lets npx and npm's `exec` command fetch, since npm
-  reads no other value as false. `npm audit fix` counts as an install, with options between its
-  words or not, since it installs what it changes, unless it is a dry run. npm called by a path,
-  such as `/usr/local/bin/npm`, is read as npm.
+  alone. The options that say whether npx and npm's `exec` command may fetch are read as npm reads
+  them: `--no-yes` stops a fetch and `--no` stands for it, `--yes` given any value but `false` after
+  `=` lets a fetch through, since npm reads no other value as false, a `true` or `false` after one
+  of these options is taken as its value, `no-` turns a value after `=` around, and a prefix of
+  `--yes` that npm expands counts as the whole, the last of them deciding. `npm audit fix` counts
+  as an install, with options between its words or not, since it installs what it changes, unless
+  it is a dry run. npm called by a path, such as `/usr/local/bin/npm`, is read as npm.
 - **Docs.** The README says how each of these is read.
 - **Tests.** Each form fails the check through the rules and through the command, and passes with
-  the flags that hold the settings, `--no-install` for npx, or `--yes=false`.
+  the flags that hold the settings, `--no-install` or `--no-yes` for npx, or `--yes=false`, through
+  a command and through a call in code.
 
 ## 0.4.0
 

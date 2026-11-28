@@ -454,12 +454,15 @@ jobs:
 
             # Outside the repository, with install scripts off, beside the peers at the versions
             # this repository pins, as a repository installs it. The sample holds each kind of file
-            # the presets read and the settings name it from.
+            # the presets read and the settings name it from. The project's .npmrc sets only what
+            # this Node's npm reads: allow-git and allow-remote take npm 11.14, which an older npm
+            # warns of and ignores, and this install fetches only the packed tarball and the peers
+            # at pinned versions from the registry.
             - name: Install the packed config into an empty project
               run: |
                   mkdir "$RUNNER_TEMP/consumer"
                   cd "$RUNNER_TEMP/consumer"
-                  printf 'ignore-scripts=true\nallow-git=none\nallow-remote=none\n' > .npmrc
+                  printf 'ignore-scripts=true\n' > .npmrc
                   npm init -y
                   peers=$(node -p "const d = require('$GITHUB_WORKSPACE/package.json').devDependencies; ['eslint', 'typescript-eslint', 'typescript', 'prettier', 'eslint-plugin-react-hooks'].map((name) => name + '@' + d[name]).join(' ')")
                   npm install --engine-strict --ignore-scripts --save-dev "$RUNNER_TEMP"/jasonsdevspace-config-*.tgz $peers

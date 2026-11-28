@@ -457,6 +457,31 @@ describe('the workflows', () => {
         expect(atLeast(versionParts('12.0.0'), NPM_FLOOR)).toBe(true);
     });
 
+    // The first Node whose bundled npm reads allow-git and allow-remote. An older npm warns that
+    // each is an unknown setting and ignores it, so an oldest Node job below this writes neither.
+    const FETCH_SETTINGS_NODE = [24, 18, 0] as const;
+
+    it("write the fetch settings into an oldest Node job's project only where its npm reads them", () => {
+        const ci = workflows.get('.github/workflows/ci.yml') ?? '';
+        const jobs = jobsOf(ci);
+        for (const name of PACKAGES) {
+            const manifest = JSON.parse(
+                readFileSync(new URL(`../packages/${name}/package.json`, import.meta.url), 'utf8')
+            ) as { engines?: { node?: string } };
+            const floor = /^>=\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(manifest.engines?.node ?? '');
+            expect(floor, name).not.toBeNull();
+            const oldest = [1, 2, 3].map((index) => Number(floor?.[index] ?? 0));
+            const body = jobs.find(({ id }) => id === `${name}-floor`)?.body ?? '';
+            expect(body, name).not.toBe('');
+            if (atLeast(oldest, FETCH_SETTINGS_NODE)) continue;
+            const writes = [...body.matchAll(/^.*>\s*\.npmrc\s*$/gm)].map(([line]) => line);
+            expect(
+                writes.filter((line) => /allow-(?:git|remote)/.test(line)),
+                name
+            ).toEqual([]);
+        }
+    });
+
     it('find an install outside the repository that leaves install scripts on', () => {
         const release = workflows.get(RELEASE) ?? '';
         const dropped = release.replace(/(npm install -g[^\n]*?) --ignore-scripts/, '$1');

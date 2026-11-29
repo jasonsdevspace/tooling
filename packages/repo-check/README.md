@@ -5,11 +5,12 @@
 [![MIT license](https://img.shields.io/npm/l/@jasonsdevspace/repo-check)](https://github.com/jasonsdevspace/tooling/blob/main/packages/repo-check/LICENSE)
 
 The house's checks of a repository as a whole, each a command of its own. The first,
-`check-installs`, fails a build wherever npm could run a package's install scripts or fetch a
-dependency from git or a URL. An install script runs code from every package as it installs, before
-any test has looked at it, which is how a compromised release spreads. npm's own settings stop every
-one of them, however the install is written, so the check holds a repository to those settings
-rather than reading the commands it runs.
+`check-installs`, fails a build unless each package root's `.npmrc` holds the npm settings that stop
+install scripts and git and URL dependencies, and the npm that runs it is new enough to read them.
+An install script runs code from every package as it installs, before any test has looked at it,
+which is how a compromised release spreads. npm's own settings stop every install inside the
+project, however it is written, so the check holds a repository to those settings rather than
+reading the commands it runs.
 
 [Changelog](https://github.com/jasonsdevspace/tooling/blob/main/packages/repo-check/CHANGELOG.md) ·
 [Source](https://github.com/jasonsdevspace/tooling/tree/main/packages/repo-check)
@@ -35,7 +36,13 @@ rather than reading the commands it runs.
 
 npm honors these settings for `npm ci`, `npm install` and every other way of installing inside the
 project, so no command needs to be read for how it installs. A flag that turns install scripts off
-on an install inside the project stays harmless, and is no longer needed.
+on an install inside the project stays harmless, and is no longer needed. A command in the
+repository's own files that gives a setting another value could only come from the maintainer in a
+reviewed pull request.
+
+An image build reads no `.npmrc` it has not copied, so each Dockerfile stage copies the `.npmrc`
+into its `WORKDIR`, or sets `npm_config_ignore_scripts=true`, `npm_config_allow_git=none` and
+`npm_config_allow_remote=none` with ENV, before any RUN. The check no longer verifies it.
 
 ## Lifecycle scripts under the rule
 
@@ -59,9 +66,12 @@ still run their intended script if `ignore-scripts` is set". So under the rule:
   does nothing with it by default.
 
 A project's `.npmrc` covers the installs run in that project. An install pointed elsewhere reads the
-other place's settings instead: a global install, such as `npm install -g`, or one given another
-folder with `--prefix` or `-C`, or one run after `cd` into a folder outside the checkout. So it
-carries the three settings as flags itself.
+other place's settings instead: a global install, such as `npm install -g`, one given another folder
+with `--prefix` or `-C`, one run after `cd` into a folder outside the checkout, and one in a
+workflow job before its checkout or in a job with no checkout. So it carries the three settings as
+flags itself. A tool fetched with npx, `npm exec` or `npm create` runs outside the project too, so
+it is run with `--no` or `--no-install` once installed. The check does not read for any of these,
+so review is what catches them.
 
 ## What it reads
 

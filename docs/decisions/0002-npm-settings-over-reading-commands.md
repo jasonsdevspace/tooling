@@ -22,8 +22,9 @@ be read fully without running it.
 **B. Hold each repository to npm's own setting.** Every package root's `.npmrc` turns install
 scripts off and keeps npm from fetching git and URL dependencies, and no `.npmrc` sets them
 otherwise. npm honors the settings for every install however it is written, so what a command says
-about installing need not be read. A command that gives a setting another value could only come
-from the maintainer in a reviewed pull request, so the check reads no command at all.
+about installing need not be read. A command in the repository's own files that gives a setting
+another value could only come from the maintainer in a reviewed pull request, so the check reads no
+command at all.
 
 ## Decision
 
@@ -31,22 +32,26 @@ Option B, as the repo check's `check-installs` command.
 
 ## Consequences
 
-- A repository's installs are covered however they are written, by a workflow, a script, a hook or
-  an image, with no list of commands to keep up.
+- A repository's installs inside a project are covered however they are written, by a workflow, a
+  script or a hook, with no list of commands to keep up.
+- An image build reads no `.npmrc` it has not copied, so each stage copies the `.npmrc` into its
+  `WORKDIR`, or sets the `npm_config_` settings with ENV, before any RUN. The check no longer
+  verifies it.
 - npm skips a repository's own lifecycle scripts as well: `prepare`, `prepack`, `prepublishOnly` and
   every `pre` and `post` script. Setup runs `npm run prepare` by name after installing, so hooks are
   set up, and a package that built in `prepack` builds by name before it packs. A script run by name
   still runs under the setting, as npm's docs say.
-- A project's `.npmrc` covers the installs run in that project. An install pointed elsewhere, a
-  global install or one given another folder with `--prefix` or `-C`, reads the other place's
-  settings, so it carries the flag that turns install scripts off itself, with `--allow-git=none`
-  and `--allow-remote=none`, or `--offline`, which fetches nothing. The check does not read for
-  one, so review is what catches an install outside the project without them.
+- A project's `.npmrc` covers the installs run in that project. An install outside it reads other
+  settings: a global install, one given another folder with `--prefix` or `-C`, and one in a
+  workflow job before its checkout or in a job with no checkout. Each carries the flag that turns
+  install scripts off itself, with `--allow-git=none` and `--allow-remote=none`, or `--offline`,
+  which fetches nothing. A tool fetched with npx, `npm exec` or `npm create` is outside the project
+  too. The check does not read for any of these, so review is what catches them.
 
 ## How it is tested
 
 The repo check's tests run the command in throwaway repositories for each rule: a package root
 without its `.npmrc` or with a setting left out or set otherwise, a nested package root that is no
-workspace, a workspace that needs no `.npmrc`, and an npm too old to read the settings. CI's `repo-check-floor` job runs the packed
-command against a repository that keeps the rule and against each kind of refusal. This
-repository's own `verify` runs the command on itself.
+workspace, a workspace that needs no `.npmrc`, and an npm too old to read the settings. CI's
+`repo-check-floor` job runs the packed command against a repository that keeps the rule and against
+each kind of refusal. This repository's own `verify` runs the command on itself.

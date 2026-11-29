@@ -1,5 +1,5 @@
 /**
- * Keeps every place that names a Node major on the one in `.nvmrc`.
+ * The Node check: every place that names a Node major kept on the one in `.nvmrc`.
  *
  * CI and nvm read `.nvmrc`, so it is the Node the checks run on. Moving to a
  * new major means changing it, and the places below are the ones that stay
@@ -14,14 +14,19 @@
  * - A workflow that names its own `node-version` instead of reading the file.
  * - A Dockerfile's Node images, by any of its usual names.
  * - The root README, which tells a contributor which Node to install.
- *
- * Run with `npm run node-check`.
  */
-import { basename } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
-import { isDockerfile } from '@jasonsdevspace/prose-check';
+import { listedFiles } from './repository.mjs';
 
-import { isRunDirectly, repositoryFiles } from './repository.mjs';
+/**
+ * Whether a path names a Dockerfile: `Dockerfile`, `Dockerfile.` followed by a name, or a name
+ * ending in `.Dockerfile`.
+ *
+ * @param {string} path
+ */
+const isDockerfile = (path) => /^Dockerfile(\..+)?$|\.Dockerfile$/.test(basename(path));
 
 /**
  * The parts of a package.json this reads, each `unknown` until looked at.
@@ -193,7 +198,11 @@ export const nodeMismatches = (files) => {
     });
 };
 
-/** @param {string} path */
+/**
+ * Whether the Node check reads a file.
+ *
+ * @param {string} path
+ */
 const watched = (path) =>
     basename(path) === 'package.json' ||
     isDockerfile(path) ||
@@ -201,14 +210,16 @@ const watched = (path) =>
     path === 'README.md' ||
     /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path);
 
-const main = () => {
-    const files = repositoryFiles(import.meta.url, watched);
-    const problems = nodeMismatches(files);
-    if (problems.length > 0) {
-        console.error(`Node version check failed.\n\n${problems.join('\n')}`);
-        process.exit(1);
-    }
-    console.log(`Node version check passed. Everything names Node ${files.get('.nvmrc')?.trim()}.`);
-};
-
-if (isRunDirectly(import.meta.url)) main();
+/**
+ * The files of the repository at `root` that the Node check reads, by path from its top, with
+ * their text, from the files git tracks and the new ones it would add.
+ *
+ * @param {string} root
+ * @returns {Map<string, string>}
+ */
+export const nodeFiles = (root) =>
+    new Map(
+        listedFiles(root)
+            .filter(watched)
+            .map((path) => [path, readFileSync(join(root, path), 'utf8')])
+    );

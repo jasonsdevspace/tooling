@@ -18,7 +18,7 @@
         "format:check": "prettier --check .",
         "prose": "check-prose",
         "installs": "check-installs",
-        "node-check": "node scripts/check-node.mjs",
+        "node-check": "check-node",
         "test": "vitest",
         "test:run": "vitest run",
         "verify": "npm run type-check && npm run lint && npm run format:check && npm run prose && npm run installs && npm run node-check && npm run test:run",

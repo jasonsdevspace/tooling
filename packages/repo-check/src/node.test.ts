@@ -1,8 +1,70 @@
 // @vitest-environment node
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
-import { nodeMismatches } from './check-node.mjs';
-import { runCheckIn } from './test-repository.js';
+import { nodeMismatches } from './node.mjs';
+
+/** The command, as a repository that installs the package runs it. */
+const COMMAND = fileURLToPath(new URL('../bin/check-node.mjs', import.meta.url));
+
+/**
+ * The environment with every `GIT_` variable dropped and git's global and system config shut off,
+ * so a throwaway repository is not pointed at a real one by a hook's variables.
+ */
+const isolated = (): NodeJS.ProcessEnv => ({
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+});
+
+/** What the command printed and how it ended. */
+interface Ran {
+    readonly status: number | null;
+    readonly stdout: string;
+    readonly stderr: string;
+}
+
+/**
+ * Runs the command from a folder inside a throwaway repository, with the tracked files added to
+ * git's index and the untracked ones left for git to find.
+ */
+const runIn = (
+    tracked: Record<string, string>,
+    untracked: Record<string, string> = {},
+    { git = true }: { git?: boolean } = {}
+): Ran => {
+    const root = mkdtempSync(join(tmpdir(), 'repo-check-node-'));
+    // Outside git, git is kept from looking above the throwaway folder, so a temporary folder that
+    // sits inside some other repository is not taken for one.
+    const env = git ? isolated() : { ...isolated(), GIT_CEILING_DIRECTORIES: dirname(root) };
+    const options = { cwd: root, env, timeout: 10_000 };
+    const write = (files: Record<string, string>): void => {
+        for (const [path, text] of Object.entries(files)) {
+            mkdirSync(dirname(join(root, path)), { recursive: true });
+            writeFileSync(join(root, path), text);
+        }
+    };
+    try {
+        if (git) execFileSync('git', ['init', '--quiet'], options);
+        write(tracked);
+        if (git) execFileSync('git', ['add', '--all'], options);
+        write(untracked);
+        mkdirSync(join(root, 'deep', 'folder'), { recursive: true });
+        const result = spawnSync(process.execPath, [COMMAND], {
+            ...options,
+            cwd: join(root, 'deep', 'folder'),
+            encoding: 'utf8',
+        });
+        return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+};
 
 const ROOT = JSON.stringify({
     private: true,
@@ -198,9 +260,6 @@ describe('the Node version check', () => {
     });
 });
 
-const runIn = (tracked: Record<string, string>, untracked: Record<string, string> = {}) =>
-    runCheckIn('check-node.mjs', tracked, untracked);
-
 describe('the Node version check, run as a command', () => {
     const clean = { '.nvmrc': '24\n', 'package.json': ROOT };
 
@@ -242,5 +301,11 @@ describe('the Node version check, run as a command', () => {
             ].join('\n')
         );
         expect(result.status).toBe(1);
+    });
+
+    it('exits 2 with what went wrong when run outside git', () => {
+        const result = runIn(clean, {}, { git: false });
+        expect(result.stderr).toContain('not inside a git repository');
+        expect(result.status).toBe(2);
     });
 });

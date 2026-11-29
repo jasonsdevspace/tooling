@@ -309,10 +309,16 @@ jobs:
                   npm install --engine-strict --ignore-scripts --allow-git=none --allow-remote=none --save-dev "$RUNNER_TEMP"/jasonsdevspace-repo-check-*.tgz
                   printf 'node_modules/\n' > .gitignore
                   printf 'ignore-scripts=true\nallow-git=none\nallow-remote=none\n' > .npmrc
+                  node -p 'process.versions.node.split(".")[0]' > .nvmrc
+                  npm pkg set engines.node=">=$(cat .nvmrc)"
 
             - name: Pass a repository that turns install scripts off
               working-directory: ${{ runner.temp }}/consumer
               run: ./node_modules/.bin/check-installs
+
+            - name: Pass a repository that names one Node major
+              working-directory: ${{ runner.temp }}/consumer
+              run: ./node_modules/.bin/check-node
 
             # Each refused with status 1, naming the file and the rule it breaks, so a crash is not
             # taken for a refusal.
@@ -342,10 +348,11 @@ jobs:
               working-directory: ${{ runner.temp }}/consumer
               run: |
                   cat > uses.mts <<'TS'
-                  import { installProblems, npmrcProblems } from '@jasonsdevspace/repo-check';
+                  import { installProblems, nodeFiles, nodeMismatches, npmrcProblems } from '@jasonsdevspace/repo-check';
                   const found: string[] = installProblems('.');
                   const lines: string[] = npmrcProblems('.npmrc', 'ignore-scripts=false\n', true);
-                  export const count: number = found.length + lines.length;
+                  const node: string[] = nodeMismatches(nodeFiles('.'));
+                  export const count: number = found.length + lines.length + node.length;
                   TS
                   tsc="$GITHUB_WORKSPACE/node_modules/typescript/bin/tsc"
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module nodenext --moduleResolution nodenext uses.mts

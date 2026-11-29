@@ -152,6 +152,8 @@ describe('the package', () => {
     it('exports every rule the command is built from', () => {
         expect(Object.keys(exported).sort()).toEqual([
             'installProblems',
+            'nodeFiles',
+            'nodeMismatches',
             'npmFloorProblems',
             'npmrcProblems',
             'packageRootsOf',

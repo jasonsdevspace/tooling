@@ -5,11 +5,11 @@ a fix reaches every repository by moving one exact pin, and no repository keeps 
 
 ## Packages
 
-| Package                                                                                    | What it does                                                                                                                                                                                                                                                                             |
-| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@jasonsdevspace/prose-check`](https://www.npmjs.com/package/@jasonsdevspace/prose-check) | Fails a build on prose that should never reach a reader, in comments, docs and page text. Its [README](packages/prose-check/README.md) lists every rule.                                                                                                                                 |
-| [`@jasonsdevspace/repo-check`](https://www.npmjs.com/package/@jasonsdevspace/repo-check)   | The house's checks of a repository as a whole. `check-installs` fails a build unless each package root's `.npmrc` holds npm's settings that stop install scripts and git and URL dependencies, and npm is new enough to read them. Its [README](packages/repo-check/README.md) says why. |
-| [`@jasonsdevspace/config`](https://www.npmjs.com/package/@jasonsdevspace/config)           | The house's lint, format and TypeScript settings: ESLint presets, the Prettier config and a strict TypeScript base. Its [README](packages/config/README.md) says how a repository takes each.                                                                                            |
+| Package                                                                                    | What it does                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`@jasonsdevspace/prose-check`](https://www.npmjs.com/package/@jasonsdevspace/prose-check) | Fails a build on prose that should never reach a reader, in comments, docs and page text. Its [README](packages/prose-check/README.md) lists every rule.                                                                                                                                                                                               |
+| [`@jasonsdevspace/repo-check`](https://www.npmjs.com/package/@jasonsdevspace/repo-check)   | The house's checks of a repository as a whole. `check-installs` fails a build unless each package root's `.npmrc` holds npm's settings that stop install scripts and git and URL dependencies, and npm is new enough to read them, and `check-node` wherever a Node major differs from `.nvmrc`. Its [README](packages/repo-check/README.md) says why. |
+| [`@jasonsdevspace/config`](https://www.npmjs.com/package/@jasonsdevspace/config)           | The house's lint, format and TypeScript settings: ESLint presets, the Prettier config and a strict TypeScript base. Its [README](packages/config/README.md) says how a repository takes each.                                                                                                                                                          |
 
 Each package is versioned on its own and keeps its own changelog.
 
@@ -40,7 +40,8 @@ repository's own `prepare` as well until it is run by name. `npm run verify` run
 - `npm run prose`, the prose check from this repository's own package, over every file it reads
 - `npm run installs`, the repo check's `check-installs` from this repository's own package, over
   its `.npmrc`
-- `npm run node-check`, which keeps every place that names a Node major on the one in `.nvmrc`
+- `npm run node-check`, the repo check's `check-node` from this repository's own package, which
+  keeps every place that names a Node major on the one in `.nvmrc`
 - `npm run test:run`, the unit tests, the workflows' own tests among them
 
 CI also packs each package, checks its manifest against what the tarball holds, and installs it in

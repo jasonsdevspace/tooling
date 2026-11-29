@@ -15,14 +15,11 @@ export function repositoryRoot(folder: string): string;
 export function listedFiles(root: string): string[];
 /**
  * Every place in the repository at `root` that lets npm run install scripts or fetch git and URL
- * dependencies: a package root whose `.npmrc` leaves a setting out, a `.npmrc` that sets one
- * otherwise, a Dockerfile stage that runs a command before turning install scripts off, and a line
- * of any other text file but a doc or a test that turns them back on, each as `path:line  what is wrong`, from the files git tracks
- * and the new ones it would add.
+ * dependencies: a package root with no `.npmrc` or one that leaves a setting out, and a `.npmrc`
+ * that sets one otherwise, each as `path:line  what is wrong`, from the files git tracks and the
+ * new ones it would add.
  *
  * @param {string} root
  * @returns {string[]}
  */
 export function installProblems(root: string): string[];
-export { isDockerfile };
-import { isDockerfile } from './rules.mjs';

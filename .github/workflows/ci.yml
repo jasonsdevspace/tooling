@@ -311,7 +311,6 @@ jobs:
                   printf 'ignore-scripts=true\nallow-git=none\nallow-remote=none\n' > .npmrc
                   node -p 'process.versions.node.split(".")[0]' > .nvmrc
                   npm pkg set engines.node=">=$(cat .nvmrc)"
-                  printf 'FROM node:%s\nCOPY .npmrc package.json ./\nRUN npm ci\n' "$(cat .nvmrc)" > Dockerfile
 
             - name: Pass a repository that turns install scripts off
               working-directory: ${{ runner.temp }}/consumer
@@ -322,8 +321,7 @@ jobs:
               run: ./node_modules/.bin/check-node
 
             # Each refused with status 1, naming the file and the rule it breaks, so a crash is not
-            # taken for a refusal. The flag that turns scripts back on, and the tool that fetches,
-            # are written from their parts, so this file holds neither whole.
+            # taken for a refusal.
             - name: Refuse each rule broken
               working-directory: ${{ runner.temp }}/consumer
               run: |
@@ -341,17 +339,6 @@ jobs:
                   printf 'ignore-scripts=true\n' > .npmrc
                   refuses '^\.npmrc' 'sets allow-git=none'
                   mv kept.npmrc .npmrc
-                  printf 'FROM node\nRUN npm ci\n' > Dockerfile
-                  refuses 'Dockerfile:2' 'runs before its stage sets npm_config_ignore_scripts=true'
-                  printf 'FROM node\nENV npm_config_ignore_scripts=true\nRUN npm ci\n' > Dockerfile
-                  refuses 'Dockerfile:3' 'stops git and URL dependencies'
-                  printf 'FROM node\nCOPY .npmrc package.json ./\nRUN npm ci\n' > Dockerfile
-                  printf 'steps:\n    - run: %s%s some-tool\n' np x > tool.yml
-                  refuses '^tool.yml:2' 'may fetch a package to run it'
-                  rm tool.yml
-                  printf '{ "scripts": { "setup": "npm ci %s%s" } }\n' --ignore-scripts =false > package.json
-                  refuses '^package.json:1' 'turns install scripts back on'
-                  printf '{}\n' > package.json
                   rm refused
 
             # As Node and as a bundler resolve the types, with the package's own declarations
@@ -361,12 +348,11 @@ jobs:
               working-directory: ${{ runner.temp }}/consumer
               run: |
                   cat > uses.mts <<'TS'
-                  import { dockerfileProblems, installProblems, nodeFiles, nodeMismatches, scriptsOnProblems } from '@jasonsdevspace/repo-check';
+                  import { installProblems, nodeFiles, nodeMismatches, npmrcProblems } from '@jasonsdevspace/repo-check';
                   const found: string[] = installProblems('.');
-                  const stage: string[] = dockerfileProblems('Dockerfile', 'FROM node\nRUN npm ci\n');
-                  const lines: string[] = scriptsOnProblems('ci.yml', 'run: npm ci\n');
+                  const lines: string[] = npmrcProblems('.npmrc', 'ignore-scripts=false\n', true);
                   const node: string[] = nodeMismatches(nodeFiles('.'));
-                  export const count: number = found.length + stage.length + lines.length + node.length;
+                  export const count: number = found.length + lines.length + node.length;
                   TS
                   tsc="$GITHUB_WORKSPACE/node_modules/typescript/bin/tsc"
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module nodenext --moduleResolution nodenext uses.mts
@@ -384,9 +370,9 @@ jobs:
               working-directory: ${{ runner.temp }}/consumer
               run: |
                   ./node_modules/.bin/check-installs
-                  printf 'FROM node\nRUN npm ci\n' > Dockerfile
+                  printf 'ignore-scripts=false\nallow-git=none\nallow-remote=none\n' > .npmrc
                   if ./node_modules/.bin/check-installs; then
-                      echo "the check passed a Dockerfile stage that runs npm with install scripts on"
+                      echo "the check passed a .npmrc that turns install scripts back on"
                       exit 1
                   fi
 

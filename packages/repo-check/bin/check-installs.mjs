@@ -2,10 +2,8 @@
 /**
  * Fails when the repository it is run in lets npm run install scripts or fetch git and URL
  * dependencies: a package root whose `.npmrc` leaves out `ignore-scripts=true`, `allow-git=none` or
- * `allow-remote=none`, a `.npmrc`, flag or setting that gives one another value, a Dockerfile stage
- * that runs before holding all three, an install outside the project with install scripts on, or a
- * tool fetched to run, naming each file, and when the npm running it is too old to read the
- * settings. It passes otherwise.
+ * `allow-remote=none`, or a `.npmrc` that gives one another value, naming each file, and when the
+ * npm running it is too old to read the settings. It passes otherwise.
  * It exits 0 on a pass, 1 on a refusal, and 2 with how to run it when given an argument or run
  * outside a git repository.
  */

@@ -309,9 +309,9 @@ jobs:
                   npm install --engine-strict --ignore-scripts --allow-git=none --allow-remote=none --save-dev "$RUNNER_TEMP"/jasonsdevspace-repo-check-*.tgz
                   printf 'node_modules/\n' > .gitignore
                   printf 'ignore-scripts=true\nallow-git=none\nallow-remote=none\n' > .npmrc
-                  printf 'FROM node\nCOPY .npmrc package.json ./\nRUN npm ci\n' > Dockerfile
                   node -p 'process.versions.node.split(".")[0]' > .nvmrc
                   npm pkg set engines.node=">=$(cat .nvmrc)"
+                  printf 'FROM node:%s\nCOPY .npmrc package.json ./\nRUN npm ci\n' "$(cat .nvmrc)" > Dockerfile
 
             - name: Pass a repository that turns install scripts off
               working-directory: ${{ runner.temp }}/consumer

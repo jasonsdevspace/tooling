@@ -26,70 +26,6 @@ rather than reading the commands it runs.
   a folder out, so a folder left out is a package root of its own, and so is a workspace that
   declares workspaces of its own, since npm reads only one level of them.
 - **No `.npmrc` sets any of the three otherwise.**
-- **No file sets them otherwise.** npm reads a command's flags and the `npm_config_` environment
-  settings ahead of a project's `.npmrc`, so each is refused where it gives another value, in a
-  workflow's `env` block, a `package.json` script, a hook, a shell script, a Dockerfile or any other
-  text file the repository tracks, apart from its docs and its tests:
-    - the install scripts flag given any value npm reads as false, such as `false`, `0` or `null`,
-      quoted or not, or written in its negated form
-    - the `npm_config_ignore_scripts` setting given anything but `true`
-    - the `--allow-git` and `--allow-remote` flags, and the `npm_config_allow_git` and
-      `npm_config_allow_remote` settings, given anything but `none`
-
-    A setting is read with `=` or `:`, in any case, with a hyphen or an underscore between its
-    words, and after a quote and a closing bracket where code reads it as a key, such as
-    `process.env["npm_config_ignore_scripts"] = "false"`.
-
-- **No command rewrites the project's `.npmrc`.** npm's config command run with `--location=project`
-  or `-L project`, to set or delete one of the three settings, or to edit the file, is refused,
-  since it would change the file after the check has read it.
-- **No install leaves the project without its settings.** An install pointed at another folder with
-  `--prefix` or `-C`, or at npm's global folder with `-g`, `--global` or `--location=global`, reads
-  another project's settings rather than this one's, so it is refused unless it passes the flag that
-  turns install scripts off, and `--allow-git=none` with `--allow-remote=none`, or `--offline`,
-  which fetches nothing. The check reads the line, not the environment it runs in, so the flags are
-  needed even where an `npm_config_` setting already holds them. Each command on a line is judged by
-  its own words. The command a shell that starts a command runs from `-c`, as in `sh -c 'npm i -g
-x'`, and what a command or process substitution runs, are each read as a subshell of their own, so
-  a `cd` in one moves no folder after it, while a `-c` given a shell a container runs, or written in
-  a sentence, is left alone. npm called by a path, such as `/usr/local/bin/npm`, is read as npm, and
-  `npm audit fix` counts as an install, since it installs what it changes, unless it is a dry run.
-  An install run after `cd` into a folder outside the checkout, or in a workflow step whose
-  `working-directory` is outside it, is held to the same, since npm reads the settings of the
-  project it runs in. So is any install in a GitHub workflow job before its first step that uses
-  `actions/checkout`, or in a job with no such step, whatever folder it runs in, since that job's
-  workspace holds nothing from the repository and so no `.npmrc` of its own. Only that action counts
-  as a checkout. A checkout given a `path` puts the repository in that folder of the workspace, so
-  the steps after it are read from there: the workspace itself counts as outside, and a
-  `working-directory` or a `cd` into that folder as inside. A checkout of another repository, named
-  by its `repository` input, leaves the root where it was, and the folder its `path` names counts as
-  outside. A folder counts as inside only where it plainly is: a relative path that stays within the
-  checkout, or one that starts from `$GITHUB_WORKSPACE` or `${{ github.workspace }}`. A folder named
-  by any other variable, from the root or from the home folder, counts as outside, since the check
-  cannot know where it points.
-- **No command fetches a tool to run it.** npx, and npm's `exec` command and its alias `x`, fetch a
-  tool that is not installed, and run it, unless told not to, so each is refused unless its own
-  options end with `--no` or `--no-yes`, or with `--no-install` for npx, which reads it as `--no`.
-  npm's `exec` command does not, so there `--no-install` stops nothing. npm's `create` command, and
-  its `init` command given an initializer, always fetch one, so each is refused. A command is read
-  where it starts a line, a script or a step, or after a shell keyword such as `if`, a `!`, or a
-  command that runs another, such as `xargs`, `timeout`, `nohup`, `env` or `sudo`, so a sentence
-  that names one is passed over unless the word before it is one of those. The options are read as
-  npm reads them: `--no` stands for `--no-yes`, a prefix of `--yes` that npm expands counts as the
-  whole, `--yes` given any value but `false` after `=` lets a fetch through, since npm reads no
-  other value as false, and a `true` or `false` after one of them is taken as its value. A call in
-  code that names npx or npm with an array of options, such as `spawnSync('npx', ['--no-install',
-'vite'])`, is read by the strings in its array.
-- **Every Dockerfile stage holds all three settings before its first RUN**, whatever that RUN runs,
-  since a script it calls may run npm, and before an `ONBUILD RUN` too. A stage holds them when it
-  sets `npm_config_ignore_scripts=true`, `npm_config_allow_git=none` and
-  `npm_config_allow_remote=none` with ENV, or copies in the `.npmrc` by name, into the folder its
-  `WORKDIR` names. An image build often copies only a `package.json` and its lockfile before
-  installing, so the repository's `.npmrc` counts only where the stage copies it there, and a copy
-  of a whole folder does not count, since a `.dockerignore` may leave the file out. Only ENV counts
-  among the instructions that set, since a build argument set with ARG can be given another value
-  when the image is built. A `FROM` an image starts a stage with nothing set, and a `FROM` an
-  earlier stage inherits what that stage held.
 - **The npm that runs the check is 11.14.0 or later**, the first that reads `allow-git` and
   `allow-remote`. An older npm, or a prerelease of 11.14.0, passes over both without a word. The
   command reads the version from the user agent npm sets for a script it runs, and otherwise asks
@@ -98,9 +34,8 @@ x'`, and what a command or process substitution runs, are each read as a subshel
   run on an older npm.
 
 npm honors these settings for `npm ci`, `npm install` and every other way of installing inside the
-project, so no command needs to be read for how it installs, apart from the two cases no project
-setting reaches, an install outside the project and a tool fetched to run. A flag that turns
-install scripts off on an install inside the project stays harmless, and is no longer needed.
+project, so no command needs to be read for how it installs. A flag that turns install scripts off
+on an install inside the project stays harmless, and is no longer needed.
 
 ## Lifecycle scripts under the rule
 
@@ -126,8 +61,7 @@ still run their intended script if `ignore-scripts` is set". So under the rule:
 A project's `.npmrc` covers the installs run in that project. An install pointed elsewhere reads the
 other place's settings instead: a global install, such as `npm install -g`, or one given another
 folder with `--prefix` or `-C`, or one run after `cd` into a folder outside the checkout. So it
-carries those settings as flags itself, as the rules above name them, and an install outside the
-project without them is refused.
+carries the three settings as flags itself.
 
 ## What it reads
 
@@ -136,24 +70,10 @@ project without them is refused.
 - **Every `.npmrc`**, for its three settings at the top level, as npm's ini reader takes them: a
   quoted value unquoted, an inline `;` or `#` comment left out, and a key written alone read as
   true.
-- **Dockerfiles**, any file named `Dockerfile`, `Dockerfile.` followed by a name, or ending in
-  `.Dockerfile`: each `FROM`, each `ENV` that sets one of the three settings in either form ENV
-  takes, each `WORKDIR`, each `COPY` and `ADD` that names a `.npmrc`, and each `RUN` and `ONBUILD
-RUN`, with continued lines joined past comment and blank lines, as Docker joins them, and a
-  heredoc's body kept with its `RUN`.
-- **Every other text file** the repository tracks, apart from its docs and its tests, a command at a
-  time, for a setting given another value, a write to the project's `.npmrc`, an install outside the
-  project and a tool fetched to run. Lines are read as the shell reads them: a line ending in a
-  backslash is joined to the next, and in a YAML file a folded `>` block is joined into the one line
-  it runs as. A `cd` or `pushd` moves the folder the commands after it run in, through the rest of a
-  line, a literal `|` block or a shell script, until a `popd` or the end of the subshell it sits in
-  moves it back, and a `cd` in a heredoc's text moves nothing. A package's scripts start in the
-  package's own folder. A `working-directory` covers the step it sits in, or, under
-  `defaults: run:`, everything those defaults cover apart from a step with its own.
 - **The npm on the path**, for its version.
 
-It reads every file git tracks and every new one git would add, leaving out what the repository
-ignores.
+It finds them among every file git tracks and every new one git would add, leaving out what the
+repository ignores.
 
 ## Setup
 
@@ -184,10 +104,7 @@ Run it in `verify`, beside the other checks, and in CI:
 Install check failed. Each place below lets npm run install scripts or fetch what it should not:
 
 demo/.npmrc  is missing, and each package root holds one with the three settings
-Dockerfile:9  runs before its stage sets npm_config_ignore_scripts=true with ENV or copies in the .npmrc
-    npm ci --omit=dev
-.github/workflows/ci.yml:31  may fetch a package to run it, without --no, or --no-install for npx, to stop it
-    - run: npx playwright install --with-deps
+.npmrc:4  allow-git=all lets npm fetch dependencies from git
 ```
 
 Each problem names the file, and the line where there is one. The command exits 0 when the
@@ -202,14 +119,9 @@ prints, and an empty list when there are none. The rules it is built from are ex
 - `packageRootsOf(manifests)` gives the package roots, by folder, from a map of each `package.json`
   path to its text.
 - `npmrcProblems(path, text, packageRoot)` gives what a `.npmrc` holds wrong.
-- `dockerfileProblems(path, text)` gives each `RUN` that comes before its stage holds the settings.
-- `scriptsOnProblems(path, text)` gives each line of a file that sets one of the settings
-  otherwise, rewrites the project's `.npmrc`, installs outside the project with install scripts on,
-  or fetches a tool to run it.
 - `npmFloorProblems(version)` gives what is wrong with an npm of that version, an empty list for
   11.14.0 or later.
-- `isDockerfile(path)` says whether a path names a Dockerfile, and `repositoryRoot(folder)` gives
-  the top of the git repository a folder sits in.
+- `repositoryRoot(folder)` gives the top of the git repository a folder sits in.
 
 Each comes with its types.
 

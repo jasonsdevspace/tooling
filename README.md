@@ -39,7 +39,7 @@ repository's own `prepare` as well until it is run by name. `npm run verify` run
 - `npm run format:check`, Prettier
 - `npm run prose`, the prose check from this repository's own package, over every file it reads
 - `npm run installs`, the repo check's `check-installs` from this repository's own package, over
-  its `.npmrc`, any Dockerfile and every file that could turn install scripts back on
+  its `.npmrc`
 - `npm run node-check`, which keeps every place that names a Node major on the one in `.nvmrc`
 - `npm run test:run`, the unit tests, the workflows' own tests among them
 

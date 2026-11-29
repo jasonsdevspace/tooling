@@ -20,9 +20,10 @@ substitution, BuildKit flags and npx's own options, and every fix left another, 
 be read fully without running it.
 
 **B. Hold each repository to npm's own setting.** Every package root's `.npmrc` turns install
-scripts off and keeps npm from fetching git and URL dependencies, no file turns the scripts back on,
-and every Dockerfile stage turns them off with ENV before it runs anything. npm honors the settings
-for every install however it is written, so what a command says about installing need not be read.
+scripts off and keeps npm from fetching git and URL dependencies, and no `.npmrc` sets them
+otherwise. npm honors the settings for every install however it is written, so what a command says
+about installing need not be read. A command that gives a setting another value could only come
+from the maintainer in a reviewed pull request, so the check reads no command at all.
 
 ## Decision
 
@@ -39,17 +40,13 @@ Option B, as the repo check's `check-installs` command.
 - A project's `.npmrc` covers the installs run in that project. An install pointed elsewhere, a
   global install or one given another folder with `--prefix` or `-C`, reads the other place's
   settings, so it carries the flag that turns install scripts off itself, with `--allow-git=none`
-  and `--allow-remote=none`, or `--offline`, which fetches nothing. The check refuses an install
-  outside the project without them, whether global, given `--prefix` or `-C`, run after `cd` out of
-  the checkout or in a workflow job before it checks the repository out.
-- A Dockerfile stage needs the setting before any RUN, whatever the RUN runs, which asks a line of a
-  stage that runs no npm at all.
+  and `--allow-remote=none`, or `--offline`, which fetches nothing. The check does not read for
+  one, so review is what catches an install outside the project without them.
 
 ## How it is tested
 
 The repo check's tests run the command in throwaway repositories for each rule: a package root
 without its `.npmrc` or with a setting left out or set otherwise, a nested package root that is no
-workspace, a workspace that needs no `.npmrc`, a file that turns install scripts back on, and
-Dockerfile stages that run before their setting. CI's `repo-check-floor` job runs the packed
+workspace, a workspace that needs no `.npmrc`, and an npm too old to read the settings. CI's `repo-check-floor` job runs the packed
 command against a repository that keeps the rule and against each kind of refusal. This
 repository's own `verify` runs the command on itself.

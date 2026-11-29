@@ -299,6 +299,8 @@ describe('the package', () => {
             'dockerfileProblems',
             'installProblems',
             'isDockerfile',
+            'nodeFiles',
+            'nodeMismatches',
             'npmFloorProblems',
             'npmrcProblems',
             'packageRootsOf',

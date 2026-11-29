@@ -9,7 +9,8 @@ The house's checks of a repository as a whole, each a command of its own. The fi
 dependency from git or a URL. An install script runs code from every package as it installs, before
 any test has looked at it, which is how a compromised release spreads. npm's own settings stop every
 one of them, however the install is written, so the check holds a repository to those settings
-rather than reading the commands it runs.
+rather than reading the commands it runs. The second, `check-node`, keeps every place in a
+repository that names a Node major on the one in `.nvmrc`.
 
 [Changelog](https://github.com/jasonsdevspace/tooling/blob/main/packages/repo-check/CHANGELOG.md) ·
 [Source](https://github.com/jasonsdevspace/tooling/tree/main/packages/repo-check)
@@ -173,7 +174,8 @@ Run it in `verify`, beside the other checks, and in CI:
 {
     "scripts": {
         "installs": "check-installs",
-        "verify": "npm run installs && npm run test:run"
+        "node-check": "check-node",
+        "verify": "npm run installs && npm run node-check && npm run test:run"
     }
 }
 ```
@@ -194,6 +196,39 @@ Each problem names the file, and the line where there is one. The command exits 
 repository keeps the rule, 1 when it does not, and 2 with how to run it when given an argument or
 run outside a git repository.
 
+## The Node check
+
+CI and nvm read `.nvmrc`, so it is the Node the checks run on. It holds a bare major, such as `24`.
+Moving to a new major means changing it, and `check-node` fails on each place that stays behind,
+since Dependabot leaves Node majors alone on purpose:
+
+- **`engines.node`** at the root, which needs one, and in any package that sets one. A private
+  package admits that major and no other, such as `>=24 <25`, `^24`, `~24`, `24` or `24.x`, so npm
+  warns anyone installing on another. A published package starts at or below it with no upper
+  bound, such as `>=20`, since the people using it choose their own Node.
+- **`@types/node`**, in `dependencies`, `devDependencies` or `overrides`, which names the major and
+  no other, since it should describe the runtime that runs.
+- **A workflow** under `.github/workflows` that names its own `node-version` instead of reading
+  `node-version-file: .nvmrc`.
+- **A Dockerfile's Node images**, by any of its usual names, from the tag of `node` and `nodejs` or
+  from the name of an image such as `nodejs24` or `nodejs-20`. A Node image whose tag names no
+  major, such as `node:lts`, fails too.
+- **The root README**, which tells a contributor which Node to install, where it writes `Node` or
+  `Node.js` followed by a major.
+
+A whole-line comment in a workflow or a Dockerfile is passed over, so a note about a version is not
+taken for a use of one. It reads the same files git lists as `check-installs` does.
+
+```text
+Node version check failed.
+
+Dockerfile:1: uses Node 20 (node:20)
+README.md:1: tells a reader Node 22
+```
+
+The command exits 0 when everything names the major in `.nvmrc`, 1 when something does not, and 2
+with what went wrong when run outside a git repository.
+
 ## What it exports
 
 `installProblems(root)` returns every problem in the repository at `root`, in the form the command
@@ -210,6 +245,10 @@ prints, and an empty list when there are none. The rules it is built from are ex
   11.14.0 or later.
 - `isDockerfile(path)` says whether a path names a Dockerfile, and `repositoryRoot(folder)` gives
   the top of the git repository a folder sits in.
+
+`nodeMismatches(files)` returns every place that names another Node major than `.nvmrc`, from a
+map of each path to its text, in the form `check-node` prints, and `nodeFiles(root)` gives the files
+of the repository at `root` that it reads, in that form.
 
 Each comes with its types.
 

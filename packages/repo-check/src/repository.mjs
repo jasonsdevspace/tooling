@@ -35,6 +35,27 @@ export function repositoryRoot(folder) {
 }
 
 /**
+ * Every file of the repository at `root` by path from its top, from the files git tracks and the
+ * new ones it would add, leaving out a listed folder such as a submodule.
+ *
+ * @param {string} root
+ * @returns {string[]}
+ */
+export function listedFiles(root) {
+    return [
+        ...new Set(
+            execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+                cwd: root,
+                encoding: 'utf8',
+                maxBuffer: 64 * 1024 * 1024,
+            }).split('\0')
+        ),
+    ].filter(
+        (path) => path !== '' && statSync(join(root, path), { throwIfNoEntry: false })?.isFile()
+    );
+}
+
+/**
  * Whether a file is read for a line that turns install scripts back on: any text file but a doc, a
  * test or a `.npmrc`, which has a rule of its own.
  *
@@ -59,17 +80,7 @@ const readForScripts = (path) =>
  * @returns {string[]}
  */
 export function installProblems(root) {
-    const listed = [
-        ...new Set(
-            execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
-                cwd: root,
-                encoding: 'utf8',
-                maxBuffer: 64 * 1024 * 1024,
-            }).split('\0')
-        ),
-    ].filter(
-        (path) => path !== '' && statSync(join(root, path), { throwIfNoEntry: false })?.isFile()
-    );
+    const listed = listedFiles(root);
     const read = (/** @type {string} */ path) => readFileSync(join(root, path), 'utf8');
     const manifests = new Map(
         listed

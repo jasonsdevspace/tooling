@@ -310,10 +310,16 @@ jobs:
                   printf 'node_modules/\n' > .gitignore
                   printf 'ignore-scripts=true\nallow-git=none\nallow-remote=none\n' > .npmrc
                   printf 'FROM node\nCOPY .npmrc package.json ./\nRUN npm ci\n' > Dockerfile
+                  node -p 'process.versions.node.split(".")[0]' > .nvmrc
+                  npm pkg set engines.node=">=$(cat .nvmrc)"
 
             - name: Pass a repository that turns install scripts off
               working-directory: ${{ runner.temp }}/consumer
               run: ./node_modules/.bin/check-installs
+
+            - name: Pass a repository that names one Node major
+              working-directory: ${{ runner.temp }}/consumer
+              run: ./node_modules/.bin/check-node
 
             # Each refused with status 1, naming the file and the rule it breaks, so a crash is not
             # taken for a refusal. The flag that turns scripts back on, and the tool that fetches,
@@ -355,11 +361,12 @@ jobs:
               working-directory: ${{ runner.temp }}/consumer
               run: |
                   cat > uses.mts <<'TS'
-                  import { dockerfileProblems, installProblems, scriptsOnProblems } from '@jasonsdevspace/repo-check';
+                  import { dockerfileProblems, installProblems, nodeFiles, nodeMismatches, scriptsOnProblems } from '@jasonsdevspace/repo-check';
                   const found: string[] = installProblems('.');
                   const stage: string[] = dockerfileProblems('Dockerfile', 'FROM node\nRUN npm ci\n');
                   const lines: string[] = scriptsOnProblems('ci.yml', 'run: npm ci\n');
-                  export const count: number = found.length + stage.length + lines.length;
+                  const node: string[] = nodeMismatches(nodeFiles('.'));
+                  export const count: number = found.length + stage.length + lines.length + node.length;
                   TS
                   tsc="$GITHUB_WORKSPACE/node_modules/typescript/bin/tsc"
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module nodenext --moduleResolution nodenext uses.mts

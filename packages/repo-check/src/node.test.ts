@@ -39,7 +39,10 @@ const runIn = (
     { git = true }: { git?: boolean } = {}
 ): Ran => {
     const root = mkdtempSync(join(tmpdir(), 'repo-check-node-'));
-    const options = { cwd: root, env: isolated(), timeout: 10_000 };
+    // Outside git, git is kept from looking above the throwaway folder, so a temporary folder that
+    // sits inside some other repository is not taken for one.
+    const env = git ? isolated() : { ...isolated(), GIT_CEILING_DIRECTORIES: dirname(root) };
+    const options = { cwd: root, env, timeout: 10_000 };
     const write = (files: Record<string, string>): void => {
         for (const [path, text] of Object.entries(files)) {
             mkdirSync(dirname(join(root, path)), { recursive: true });

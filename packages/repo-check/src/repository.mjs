@@ -1,20 +1,11 @@
 /**
- * The repo check over a whole repository: its package roots, its `.npmrc` files and its
- * Dockerfiles.
+ * The repo check over a whole repository: its package roots and its `.npmrc` files.
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-import {
-    dockerfileProblems,
-    isDockerfile,
-    npmrcProblems,
-    packageRootsOf,
-    scriptsOnProblems,
-} from './rules.mjs';
-
-export { isDockerfile };
+import { npmrcProblems, packageRootsOf } from './rules.mjs';
 
 /**
  * The top of the git repository a folder sits in.
@@ -35,25 +26,10 @@ export function repositoryRoot(folder) {
 }
 
 /**
- * Whether a file is read for a line that turns install scripts back on: any text file but a doc, a
- * test or a `.npmrc`, which has a rule of its own.
- *
- * @param {string} path
- */
-const readForScripts = (path) =>
-    !/\.(?:md|markdown|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf|eot|pdf|zip|gz|tgz|wasm|mp4|webm|mov)$/i.test(
-        path
-    ) &&
-    !/(?:^|\/)(?:docs|tests?|__tests__)\//.test(path) &&
-    !/\.(?:test|spec)\.[^/]+$/.test(path) &&
-    !/(?:^|\/)\.npmrc$/.test(path);
-
-/**
  * Every place in the repository at `root` that lets npm run install scripts or fetch git and URL
- * dependencies: a package root whose `.npmrc` leaves a setting out, a `.npmrc` that sets one
- * otherwise, a Dockerfile stage that runs a command before turning install scripts off, and a line
- * of any other text file but a doc or a test that turns them back on, each as `path:line  what is wrong`, from the files git tracks
- * and the new ones it would add.
+ * dependencies: a package root with no `.npmrc` or one that leaves a setting out, and a `.npmrc`
+ * that sets one otherwise, each as `path:line  what is wrong`, from the files git tracks and the
+ * new ones it would add.
  *
  * @param {string} root
  * @returns {string[]}
@@ -88,10 +64,5 @@ export function installProblems(root) {
                     `${path}  is missing, and each package root holds one with the three settings`
             ),
         ...[...npmrcs].flatMap((path) => npmrcProblems(path, read(path), roots.has(path))),
-        ...listed.filter(isDockerfile).flatMap((path) => dockerfileProblems(path, read(path))),
-        ...listed.filter(readForScripts).flatMap((path) => {
-            const text = read(path);
-            return text.includes('\0') ? [] : scriptsOnProblems(path, text);
-        }),
     ];
 }

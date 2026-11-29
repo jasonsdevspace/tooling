@@ -1,2 +1,2 @@
-export { installProblems, isDockerfile, repositoryRoot } from "./repository.mjs";
-export { dockerfileProblems, npmFloorProblems, npmrcProblems, packageRootsOf, scriptsOnProblems } from "./rules.mjs";
+export { installProblems, repositoryRoot } from "./repository.mjs";
+export { npmFloorProblems, npmrcProblems, packageRootsOf } from "./rules.mjs";

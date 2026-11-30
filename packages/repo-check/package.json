@@ -1,6 +1,6 @@
 {
     "name": "@jasonsdevspace/repo-check",
-    "version": "0.5.0",
+    "version": "0.6.0",
     "description": "Fails a build unless each package root's .npmrc holds the npm settings that stop install scripts and git and URL dependencies, and npm is new enough to read them, and wherever a Node major differs from .nvmrc.",
     "keywords": [
         "npm",

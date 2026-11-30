@@ -4,6 +4,28 @@ What changed in each version of `@jasonsdevspace/repo-check`, newest first. Unti
 version can fail a build that passed before, with a rule that asks more, and a patch never does, as
 the package's README says. Each version has a release on GitHub with its entry as the notes.
 
+## 0.6.0
+
+The check now reads only each package root's `.npmrc` and the npm that runs it, and no longer reads
+commands in other files. The package also ships `check-node`, which keeps every place in a
+repository that names a Node major on the one in `.nvmrc`.
+
+- **Rules.** A flag or `npm_config_` setting in a workflow, script or other file, a Dockerfile
+  stage, a write to the project's `.npmrc`, an install outside the project and a tool fetched to run
+  are no longer read. npm honors the `.npmrc` settings for every install inside the project however
+  it is written.
+- **Command.** `check-node` fails on an `engines.node` range, an `@types/node` version, a workflow's
+  own `node-version`, a Dockerfile's Node image or a line of the root README that names another
+  major than `.nvmrc`, and exits 2 when run outside a git repository.
+- **Function.** Breaking: `dockerfileProblems`, `scriptsOnProblems` and `isDockerfile` are no longer
+  exported. `nodeMismatches(files)` and `nodeFiles(root)` are exported with their types.
+- **Docs.** The README names only the `.npmrc` rule and the npm floor, and the installs review has
+  to catch that no setting reaches, among them an image build, which copies the `.npmrc` before any
+  install. It also says what the Node check holds and how to run it.
+- **Tests.** The tests of the command reader are removed, and the tests of the `.npmrc` rule, the
+  package roots and the npm floor stay. The Node check's tests moved here from the repositories that
+  each held a copy, and run the command from a folder inside a throwaway repository.
+
 ## 0.5.0
 
 The check now reads the command a shell runs from `-c`, what a substitution runs, the options that

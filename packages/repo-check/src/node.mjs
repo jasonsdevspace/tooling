@@ -11,7 +11,8 @@
  *   since the people using it choose their own Node.
  * - `@types/node`, where it is declared or overridden, which should describe
  *   the runtime that runs.
- * - A workflow that names its own `node-version` instead of reading the file.
+ * - A workflow, or a local action, that names its own `node-version` instead of
+ *   reading the file.
  * - A Dockerfile's Node images, by any of its usual names.
  * - The root README, which tells a contributor which Node to install.
  */
@@ -27,6 +28,42 @@ import { listedFiles } from './repository.mjs';
  * @param {string} path
  */
 const isDockerfile = (path) => /^Dockerfile(\..+)?$|\.Dockerfile$/.test(basename(path));
+
+/**
+ * Whether a path names a workflow or a local action, whose steps are written alike.
+ *
+ * @param {string} path
+ */
+const isWorkflowOrAction = (path) =>
+    /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path) ||
+    /^\.github\/actions\/(.+\/)?action\.ya?ml$/.test(path);
+
+/**
+ * Which lines sit inside an `inputs:` or `outputs:` block, where a `node-version` key declares a
+ * value for a caller to pass or to read rather than setting up a Node. A block runs on while lines
+ * are blank, comments or indented past its key.
+ *
+ * @param {string[]} lines
+ * @returns {boolean[]}
+ */
+const declaredLines = (lines) => {
+    /** @type {number | undefined} */
+    let indent;
+    return lines.map((line) => {
+        if (/^\s*(#.*)?$/.test(line)) return indent !== undefined;
+        if (indent !== undefined && line.search(/\S/) > indent) return true;
+        indent = /^(\s*)(?:inputs|outputs):\s*(#.*)?$/.exec(line)?.[1]?.length;
+        return false;
+    });
+};
+
+/**
+ * Whether a line passes an input on as its `node-version`, which leaves the version to the caller.
+ *
+ * @param {string} code
+ */
+const passesInputOn = (code) =>
+    /(^|[\s{,])node-version:\s*(['"]?)\$\{\{\s*inputs\.[\w-]+\s*\}\}\2\s*([,}]|$)/.test(code);
 
 /**
  * The parts of a package.json this reads, each `unknown` until looked at.
@@ -143,21 +180,25 @@ const nodeImage = (image) => {
 };
 
 /**
- * Lines of a workflow, a Dockerfile or the root README that name another Node.
- * A whole-line comment is skipped in a workflow or a Dockerfile, so a note
- * about a version is not taken for a use of one.
+ * Lines of a workflow or an action, a Dockerfile or the root README that name
+ * another Node. A whole-line comment is skipped in a workflow, an action or a
+ * Dockerfile, so a note about a version is not taken for a use of one. So is a
+ * `node-version` that an action declares as an input or an output, or that
+ * passes an input on, since the caller then chooses the version.
  *
  * @param {string} path
  * @param {string} text
  * @param {number} major
  * @returns {string[]}
  */
-const checkText = (path, text, major) =>
-    text.split('\n').flatMap((line, index) => {
+const checkText = (path, text, major) => {
+    const lines = text.split('\n');
+    const declared = isWorkflowOrAction(path) ? declaredLines(lines) : [];
+    return lines.flatMap((line, index) => {
         const at = `${path}:${index + 1}`;
         const code = line.replace(/^\s*#.*$/, '');
-        if (path.startsWith('.github/workflows/')) {
-            return /(^|[\s{,])node-version:/.test(code)
+        if (isWorkflowOrAction(path)) {
+            return /(^|[\s{,])node-version:/.test(code) && !declared[index] && !passesInputOn(code)
                 ? [`${at}: names its own Node version, read node-version-file: .nvmrc instead`]
                 : [];
         }
@@ -175,6 +216,7 @@ const checkText = (path, text, major) =>
             .filter((named) => Number(named[1]) !== major)
             .map((named) => `${at}: tells a reader Node ${named[1]}`);
     });
+};
 
 /**
  * Every disagreement with `.nvmrc`, given the repository's files by path.
@@ -208,7 +250,7 @@ const watched = (path) =>
     isDockerfile(path) ||
     path === '.nvmrc' ||
     path === 'README.md' ||
-    /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path);
+    isWorkflowOrAction(path);
 
 /**
  * The files of the repository at `root` that the Node check reads, by path from its top, with

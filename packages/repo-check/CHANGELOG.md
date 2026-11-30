@@ -6,22 +6,27 @@ the package's README says. Each version has a release on GitHub with its entry a
 
 ## 0.6.0
 
-The check now reads only each package root's `.npmrc` and the npm that runs it, and no longer reads
-commands in other files. The package also ships `check-node`, which keeps every place in a
+`check-installs` now reads only each package root's `.npmrc` and the npm that runs it, and no longer
+reads commands in other files. The package also ships `check-node`, which keeps every place in a
 repository that names a Node major on the one in `.nvmrc`.
 
-- **Rules.** A flag or `npm_config_` setting in a workflow, script or other file, a Dockerfile
-  stage, a write to the project's `.npmrc`, an install outside the project and a tool fetched to run
-  are no longer read. npm honors the `.npmrc` settings for every install inside the project however
-  it is written.
+- **Rules.** `check-installs` no longer reads a flag or `npm_config_` setting in a workflow, script
+  or other file, a Dockerfile stage, a write to the project's `.npmrc`, an install outside the
+  project or a tool fetched to run. npm honors the `.npmrc` settings for every install inside the
+  project however it is written.
 - **Command.** `check-node` fails on an `engines.node` range, an `@types/node` version, a workflow's
   own `node-version`, a Dockerfile's Node image or a line of the root README that names another
-  major than `.nvmrc`, and exits 2 when run outside a git repository.
+  major than `.nvmrc`. It also fails when `.nvmrc` is missing or holds more than a bare major, when
+  the root `package.json` sets no `engines.node`, and when a Node image's tag names no major, such
+  as `node:lts`. It exits 2 when run outside a git repository.
 - **Function.** Breaking: `dockerfileProblems`, `scriptsOnProblems` and `isDockerfile` are no longer
-  exported. `nodeMismatches(files)` and `nodeFiles(root)` are exported with their types.
-- **Docs.** The README names only the `.npmrc` rule and the npm floor, and the installs review has
-  to catch that no setting reaches, among them an image build, which copies the `.npmrc` before any
-  install. It also says what the Node check holds and how to run it.
+  exported, so code that imports any of them fails to load. Nothing replaces them, since the check
+  no longer reads what they read. `nodeMismatches(files)` and `nodeFiles(root)` are exported with
+  their types.
+- **Docs.** The README names only the `.npmrc` rule and the npm floor, and says review catches the
+  installs no project setting reaches, such as a global install or a tool fetched with npx. It says
+  each Dockerfile stage copies the `.npmrc` or sets the three settings before any RUN, which the
+  check no longer verifies, and what the Node check holds and how to run it.
 - **Tests.** The tests of the command reader are removed, and the tests of the `.npmrc` rule, the
   package roots and the npm floor stay. The Node check's tests moved here from the repositories that
   each held a copy, and run the command from a folder inside a throwaway repository.

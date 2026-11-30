@@ -4,6 +4,20 @@ What changed in each version of `@jasonsdevspace/repo-check`, newest first. Unti
 version can fail a build that passed before, with a rule that asks more, and a patch never does, as
 the package's README says. Each version has a release on GitHub with its entry as the notes.
 
+## 0.7.0
+
+`check-node` now holds a local composite action to the rule a workflow follows, so it can fail a
+build that passed before.
+
+- **Rules.** An `action.yml` or `action.yaml` under `.github/actions` that names its own
+  `node-version` fails, as a workflow does, so a composite action that sets up Node reads
+  `node-version-file: .nvmrc`. A `node-version` declared under `inputs` or `outputs`, or passed on
+  from an input, is left to the caller and passes.
+- **Docs.** The README says the check reads local composite actions.
+- **Tests.** An action naming its own version fails with its file and line, at the top of
+  `.github/actions`, nested or ending in `.yaml`, and one reading `.nvmrc` or passing an input on
+  passes.
+
 ## 0.6.0
 
 `check-installs` now reads only each package root's `.npmrc` and the npm that runs it, and no longer

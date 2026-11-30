@@ -221,6 +221,39 @@ describe('the Node version check', () => {
         ]);
     });
 
+    it('passes over a Node version input that an action declares or passes on', () => {
+        expect(
+            nodeMismatches(
+                repo({
+                    '.github/actions/setup/action.yml': [
+                        'inputs:',
+                        '    node-version:',
+                        '        description: The Node to set up.',
+                        '        default: from .nvmrc',
+                        'outputs:',
+                        '    node-version:',
+                        '        value: ${{ steps.node.outputs.node-version }}',
+                        'runs:',
+                        '    using: composite',
+                        '    steps:',
+                        '        - uses: actions/setup-node@v6',
+                        '          with:',
+                        '              node-version: ${{ inputs.node-version }}',
+                        "        - with: { node-version: '${{ inputs.node-version }}' }",
+                        '        - with:',
+                        '              node-version: 22',
+                        '        - with:',
+                        '              node-version: ${{ matrix.node }}',
+                        '',
+                    ].join('\n'),
+                })
+            )
+        ).toEqual([
+            '.github/actions/setup/action.yml:16: names its own Node version, read node-version-file: .nvmrc instead',
+            '.github/actions/setup/action.yml:18: names its own Node version, read node-version-file: .nvmrc instead',
+        ]);
+    });
+
     it('refuses a Dockerfile on another major, or on a tag that names none', () => {
         expect(
             nodeMismatches(
@@ -318,11 +351,13 @@ describe('the Node version check, run as a command', () => {
         expect(result.status).toBe(1);
     });
 
-    it('reads local composite actions, nested or ending in .yaml', () => {
+    it('reads local actions at the top, nested or ending in .yaml, but not a root action', () => {
         const result = runIn({
             ...clean,
             '.github/actions/setup/action.yml': '    with:\n      node-version: 22\n',
             '.github/actions/node/cached/action.yaml': "    with: { node-version: '20' }\n",
+            '.github/actions/action.yml': '    with:\n      node-version: 22\n',
+            'action.yml': '    with:\n      node-version: 22\n',
             '.github/actions/build/action.yml': '    with:\n      node-version-file: .nvmrc\n',
             '.github/actions/setup/notes.yml': '    with:\n      node-version: 22\n',
         });
@@ -330,6 +365,8 @@ describe('the Node version check, run as a command', () => {
             [
                 'Node version check failed.',
                 '',
+                '.github/actions/action.yml:2: names its own Node version, ' +
+                    'read node-version-file: .nvmrc instead',
                 '.github/actions/node/cached/action.yaml:1: names its own Node version, ' +
                     'read node-version-file: .nvmrc instead',
                 '.github/actions/setup/action.yml:2: names its own Node version, ' +

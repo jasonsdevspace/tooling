@@ -138,7 +138,8 @@ since Dependabot leaves Node majors alone on purpose:
   no other, since it should describe the runtime that runs.
 - **A workflow** under `.github/workflows`, or a local composite action in an `action.yml` or
   `action.yaml` under `.github/actions`, that names its own `node-version` instead of reading
-  `node-version-file: .nvmrc`.
+  `node-version-file: .nvmrc`. An action may still declare a `node-version` input or output, and
+  pass an input on as `node-version: ${{ inputs.node-version }}`, since its caller then chooses.
 - **A Dockerfile's Node images**, by any of its usual names, from the tag of `node` and `nodejs` or
   from the name of an image such as `nodejs24` or `nodejs-20`. A Node image whose tag names no
   major, such as `node:lts`, fails too.

@@ -136,7 +136,8 @@ since Dependabot leaves Node majors alone on purpose:
   bound, such as `>=20`, since the people using it choose their own Node.
 - **`@types/node`**, in `dependencies`, `devDependencies` or `overrides`, which names the major and
   no other, since it should describe the runtime that runs.
-- **A workflow** under `.github/workflows` that names its own `node-version` instead of reading
+- **A workflow** under `.github/workflows`, or a local composite action in an `action.yml` or
+  `action.yaml` under `.github/actions`, that names its own `node-version` instead of reading
   `node-version-file: .nvmrc`.
 - **A Dockerfile's Node images**, by any of its usual names, from the tag of `node` and `nodejs` or
   from the name of an image such as `nodejs24` or `nodejs-20`. A Node image whose tag names no
@@ -144,8 +145,8 @@ since Dependabot leaves Node majors alone on purpose:
 - **The root README**, which tells a contributor which Node to install, where it writes `Node` or
   `Node.js` followed by a major.
 
-A whole-line comment in a workflow or a Dockerfile is passed over, so a note about a version is not
-taken for a use of one. It reads the same files git lists as `check-installs` does.
+A whole-line comment in a workflow, an action or a Dockerfile is passed over, so a note about a
+version is not taken for a use of one. It reads the same files git lists as `check-installs` does.
 
 ```text
 Node version check failed.

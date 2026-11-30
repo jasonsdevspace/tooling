@@ -11,7 +11,8 @@
  *   since the people using it choose their own Node.
  * - `@types/node`, where it is declared or overridden, which should describe
  *   the runtime that runs.
- * - A workflow that names its own `node-version` instead of reading the file.
+ * - A workflow, or a local composite action, that names its own `node-version`
+ *   instead of reading the file.
  * - A Dockerfile's Node images, by any of its usual names.
  * - The root README, which tells a contributor which Node to install.
  */
@@ -27,6 +28,15 @@ import { listedFiles } from './repository.mjs';
  * @param {string} path
  */
 const isDockerfile = (path) => /^Dockerfile(\..+)?$|\.Dockerfile$/.test(basename(path));
+
+/**
+ * Whether a path names a workflow or a local composite action, whose steps are written alike.
+ *
+ * @param {string} path
+ */
+const isWorkflow = (path) =>
+    /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path) ||
+    /^\.github\/actions\/.+\/action\.ya?ml$/.test(path);
 
 /**
  * The parts of a package.json this reads, each `unknown` until looked at.
@@ -143,9 +153,9 @@ const nodeImage = (image) => {
 };
 
 /**
- * Lines of a workflow, a Dockerfile or the root README that name another Node.
- * A whole-line comment is skipped in a workflow or a Dockerfile, so a note
- * about a version is not taken for a use of one.
+ * Lines of a workflow or an action, a Dockerfile or the root README that name
+ * another Node. A whole-line comment is skipped in a workflow, an action or a
+ * Dockerfile, so a note about a version is not taken for a use of one.
  *
  * @param {string} path
  * @param {string} text
@@ -156,7 +166,7 @@ const checkText = (path, text, major) =>
     text.split('\n').flatMap((line, index) => {
         const at = `${path}:${index + 1}`;
         const code = line.replace(/^\s*#.*$/, '');
-        if (path.startsWith('.github/workflows/')) {
+        if (isWorkflow(path)) {
             return /(^|[\s{,])node-version:/.test(code)
                 ? [`${at}: names its own Node version, read node-version-file: .nvmrc instead`]
                 : [];
@@ -208,7 +218,7 @@ const watched = (path) =>
     isDockerfile(path) ||
     path === '.nvmrc' ||
     path === 'README.md' ||
-    /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path);
+    isWorkflow(path);
 
 /**
  * The files of the repository at `root` that the Node check reads, by path from its top, with

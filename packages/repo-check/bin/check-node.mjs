@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Fails when a place in the repository it is run in names another Node major than the one in
- * `.nvmrc`: an `engines.node` range, an `@types/node` version, a workflow's own `node-version`, a
- * Dockerfile's Node image or the root README, naming each file and line. It passes otherwise.
+ * `.nvmrc`: an `engines.node` range, an `@types/node` version, a workflow's or a local composite action's
+ * own `node-version`, a Dockerfile's Node image or the root README, naming each file and line. It
+ * passes otherwise.
  * It exits 0 on a pass, 1 on a refusal, and 2 with what went wrong when run outside a git
  * repository.
  */

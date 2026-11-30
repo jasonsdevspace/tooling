@@ -206,6 +206,21 @@ describe('the Node version check', () => {
         ]);
     });
 
+    it('reads a local composite action by the rule a workflow follows', () => {
+        expect(
+            nodeMismatches(
+                repo({
+                    '.github/actions/setup/action.yml':
+                        '        - uses: actions/setup-node@v6\n          with:\n            node-version: 22\n',
+                    '.github/actions/build/action.yaml':
+                        '        - with:\n            node-version-file: .nvmrc\n',
+                })
+            )
+        ).toEqual([
+            '.github/actions/setup/action.yml:3: names its own Node version, read node-version-file: .nvmrc instead',
+        ]);
+    });
+
     it('refuses a Dockerfile on another major, or on a tag that names none', () => {
         expect(
             nodeMismatches(
@@ -297,6 +312,28 @@ describe('the Node version check, run as a command', () => {
                     'read node-version-file: .nvmrc instead',
                 'api.Dockerfile:1: uses Node 20 (node:20)',
                 'docker/Dockerfile.prod:1: uses Node 20 (node:20)',
+                '',
+            ].join('\n')
+        );
+        expect(result.status).toBe(1);
+    });
+
+    it('reads local composite actions, nested or ending in .yaml', () => {
+        const result = runIn({
+            ...clean,
+            '.github/actions/setup/action.yml': '    with:\n      node-version: 22\n',
+            '.github/actions/node/cached/action.yaml': "    with: { node-version: '20' }\n",
+            '.github/actions/build/action.yml': '    with:\n      node-version-file: .nvmrc\n',
+            '.github/actions/setup/notes.yml': '    with:\n      node-version: 22\n',
+        });
+        expect(result.stderr).toBe(
+            [
+                'Node version check failed.',
+                '',
+                '.github/actions/node/cached/action.yaml:1: names its own Node version, ' +
+                    'read node-version-file: .nvmrc instead',
+                '.github/actions/setup/action.yml:2: names its own Node version, ' +
+                    'read node-version-file: .nvmrc instead',
                 '',
             ].join('\n')
         );

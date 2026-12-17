@@ -4,6 +4,16 @@ What changed in each version of `@jasonsdevspace/repo-check`, newest first. Unti
 version can fail a build that passed before, with a rule that asks more, and a patch never does, as
 the package's README says. Each version has a release on GitHub with its entry as the notes.
 
+## 0.7.1
+
+The README opens with a shorter summary and shows its setup before its rules, in a patch, since
+neither check changes.
+
+- **Docs.** The README opens with what each command fails on, opens its section on the rule
+  `check-installs` holds with why install scripts are a risk, and moves Setup and What a failure
+  looks like ahead of the rule sections. Its badges are version, checks and license from shields.io, every link is
+  absolute, and the package's `description` is the opener's first sentence.
+
 ## 0.7.0
 
 `check-node` now holds a local composite action to the rule a workflow follows, so it can fail a

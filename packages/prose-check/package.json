@@ -1,6 +1,6 @@
 {
     "name": "@jasonsdevspace/prose-check",
-    "version": "0.3.0",
+    "version": "0.3.1",
     "description": "Fails a build on prose that should never reach a reader, such as an em dash, a semicolon joining clauses, a TODO, an issue number in a comment or a British spelling.",
     "keywords": [
         "prose",

@@ -5,6 +5,16 @@ version can fail a build that passed before, with a new rule or a rule that matc
 patch never does, as the package's README says. Each version has a release on GitHub with its entry
 as the notes.
 
+## 0.3.1
+
+The README opens with a shorter summary and shows its setup before its rules, in a patch, since
+no rule or command changes.
+
+- **Docs.** The README opens with what the check fails on, gives a bullet to each command and the
+  function under Its commands, and moves Setup and What a failure looks like ahead of What it
+  checks. Its badges are version, checks and license from shields.io, every link is absolute, and
+  the package's `description` is the opener's first sentence.
+
 ## 0.3.0
 
 A `check-commit-message` command holds a commit message, or a pull request's title and body, to

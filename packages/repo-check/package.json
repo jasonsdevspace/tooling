@@ -1,6 +1,6 @@
 {
     "name": "@jasonsdevspace/repo-check",
-    "version": "0.7.0",
+    "version": "0.7.1",
     "description": "Two checks of a repository as a whole.",
     "keywords": [
         "npm",

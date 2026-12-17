@@ -4,6 +4,14 @@ What changed in each version of `@jasonsdevspace/config`, newest first. Until 1.
 can fail a build that passed before, with a rule that asks more, and a patch never does, as the
 package's README says. Each version has a release on GitHub with its entry as the notes.
 
+## 0.2.1
+
+The README names the jasonsdevspace repositories and keeps its version rules together.
+
+- **Docs.** The README and the package's `description` name the jasonsdevspace repositories, and
+  the notes on the TypeScript range and on a plugin defined twice move to the end of Versions and
+  licenses. Its badges are version, checks and license from shields.io.
+
 ## 0.2.0
 
 The presets catch the same mistakes without the import and SonarJS plugins, the plugins are taken by

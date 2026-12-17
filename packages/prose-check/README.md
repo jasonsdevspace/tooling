@@ -1,19 +1,87 @@
 # @jasonsdevspace/prose-check
 
 [![npm version](https://img.shields.io/npm/v/@jasonsdevspace/prose-check)](https://www.npmjs.com/package/@jasonsdevspace/prose-check)
-[![CI](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml)
+[![checks](https://img.shields.io/github/actions/workflow/status/jasonsdevspace/tooling/ci.yml?branch=main&label=checks)](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/npm/l/@jasonsdevspace/prose-check)](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/LICENSE)
 
-A check that fails a build on prose that should never reach a reader: an em dash, a semicolon
-joining clauses, a marker such as `TODO`, an issue number in a comment, a British spelling, or
-writing that fills space rather than saying something. It reads the comments in code, Markdown and
-the text a page shows, and leaves code alone, so a semicolon ending a statement passes. The
-`check-prose` command reads a whole repository, the `check-commit-message` command reads a commit
-message or a pull request's title and body, and the `proseProblems` function reads one piece of
-text.
+Fails a build on prose that should never reach a reader, such as an em dash, a semicolon joining
+clauses, a `TODO`, an issue number in a comment or a British spelling. It reads comments, Markdown
+and page text, and leaves code alone, so a semicolon ending a statement passes.
 
 [Changelog](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/CHANGELOG.md) ·
 [Source](https://github.com/jasonsdevspace/tooling/tree/main/packages/prose-check)
+
+Contents: [Setup](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#setup) ·
+[What a failure looks like](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#what-a-failure-looks-like) ·
+[Its commands](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#its-commands) ·
+[What it checks](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#what-it-checks) ·
+[What it reads](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#what-it-reads) ·
+[In CI and a pre-commit hook](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#in-ci-and-a-pre-commit-hook) ·
+[Checking commit messages](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#checking-commit-messages) ·
+[What it exports](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#what-it-exports) ·
+[Versions and license](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#versions-and-license)
+
+## Setup
+
+```sh
+npm install --save-dev --save-exact @jasonsdevspace/prose-check
+```
+
+It needs Node 24 or later and git. The install pins one exact version, since a minor version can
+fail a build that passed, as
+[Versions and license](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#versions-and-license)
+explains.
+
+Run it in `verify`, beside the other checks:
+
+```json
+{
+    "scripts": {
+        "prose": "check-prose",
+        "verify": "npm run prose && npm run test:run"
+    }
+}
+```
+
+It reads the whole repository it is run in, whatever folder it starts from: every file git tracks
+and every new one git would add, leaving out what the repository ignores. A repository names the
+files the check should not read in the `package.json` at its top, never in a copy of the rules:
+
+```json
+{
+    "proseCheck": {
+        "skip": ["vendor/", "docs/imported.md"]
+    }
+}
+```
+
+Each path, from the top of the repository, names a file, or a folder and everything in it, written
+with or without a leading `./` or `/` and a trailing slash. A path that matches no file fails the
+check, so the list never outlives what it was written for.
+
+## What a failure looks like
+
+```text
+Prose check failed with 3 problem(s):
+
+README.md:3  semicolon in prose
+    The colour is grey; it works.
+README.md:3  British spelling
+    The colour is grey; it works.
+src/save.js:1  issue reference
+    Fixes issue #12 by saving first.
+```
+
+Each problem names the file, the line and the rule, with the line beneath it. The command exits 0
+when the repository passes, and 1 when it finds a problem, when it is given an argument, or when it
+cannot start, such as outside git, with a `package.json` that is not valid JSON or with a skipped
+path that matches no file. A failure to start is one line that says why.
+
+## Its commands
+
+- **`check-prose`** reads a whole repository.
+- **`check-commit-message`** reads a commit message or a pull request's title and body.
+- **`proseProblems`**, a function, reads one piece of text.
 
 ## What it checks
 
@@ -74,60 +142,6 @@ since a check that reads one line at a time would get them wrong.
   element it sits in.
 
 Any other file, `.css` and `.json` among them, is not read.
-
-## Setup
-
-```sh
-npm install --save-dev --save-exact @jasonsdevspace/prose-check
-```
-
-It needs Node 24 or later and git. The install pins one exact version, since a minor version can
-fail a build that passed, as [Versions and license](#versions-and-license) explains.
-
-Run it in `verify`, beside the other checks:
-
-```json
-{
-    "scripts": {
-        "prose": "check-prose",
-        "verify": "npm run prose && npm run test:run"
-    }
-}
-```
-
-It reads the whole repository it is run in, whatever folder it starts from: every file git tracks
-and every new one git would add, leaving out what the repository ignores. A repository names the
-files the check should not read in the `package.json` at its top, never in a copy of the rules:
-
-```json
-{
-    "proseCheck": {
-        "skip": ["vendor/", "docs/imported.md"]
-    }
-}
-```
-
-Each path, from the top of the repository, names a file, or a folder and everything in it, written
-with or without a leading `./` or `/` and a trailing slash. A path that matches no file fails the
-check, so the list never outlives what it was written for.
-
-## What a failure looks like
-
-```text
-Prose check failed with 3 problem(s):
-
-README.md:3  semicolon in prose
-    The colour is grey; it works.
-README.md:3  British spelling
-    The colour is grey; it works.
-src/save.js:1  issue reference
-    Fixes issue #12 by saving first.
-```
-
-Each problem names the file, the line and the rule, with the line beneath it. The command exits 0
-when the repository passes, and 1 when it finds a problem, when it is given an argument, or when it
-cannot start, such as outside git, with a `package.json` that is not valid JSON or with a skipped
-path that matches no file. A failure to start is one line that says why.
 
 ## In CI and a pre-commit hook
 

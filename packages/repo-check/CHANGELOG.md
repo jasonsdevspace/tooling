@@ -6,11 +6,12 @@ the package's README says. Each version has a release on GitHub with its entry a
 
 ## 0.7.1
 
-The README opens with a shorter summary and shows its setup before its rules.
+The README opens with a shorter summary and shows its setup before its rules, in a patch, since
+neither check changes.
 
-- **Docs.** The README opens with what each command fails on, starts The rule `check-installs`
-  holds with why install scripts are a risk, and moves Setup and What a failure looks like ahead of
-  the rule sections. Its badges are version, checks and license from shields.io, every link is
+- **Docs.** The README opens with what each command fails on, opens its section on the rule
+  `check-installs` holds with why install scripts are a risk, and moves Setup and What a failure
+  looks like ahead of the rule sections. Its badges are version, checks and license from shields.io, every link is
   absolute, and the package's `description` is the opener's first sentence.
 
 ## 0.7.0

@@ -7,7 +7,8 @@ as the notes.
 
 ## 0.3.1
 
-The README opens with a shorter summary and shows its setup before its rules.
+The README opens with a shorter summary and shows its setup before its rules, in a patch, since
+no rule or command changes.
 
 - **Docs.** The README opens with what the check fails on, gives a bullet to each command and the
   function under Its commands, and moves Setup and What a failure looks like ahead of What it

@@ -6,7 +6,8 @@ package's README says. Each version has a release on GitHub with its entry as th
 
 ## 0.2.1
 
-The README names the jasonsdevspace repositories and keeps its version rules together.
+The README names the jasonsdevspace repositories and keeps its version rules together, in a
+patch, since no preset or setting changes.
 
 - **Docs.** The README and the package's `description` name the jasonsdevspace repositories, and
   the notes on the TypeScript range and on a plugin defined twice move to the end of Versions and

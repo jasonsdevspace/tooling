@@ -4,9 +4,9 @@
 [![checks](https://img.shields.io/github/actions/workflow/status/jasonsdevspace/tooling/ci.yml?branch=main&label=checks)](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/npm/l/@jasonsdevspace/prose-check)](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/LICENSE)
 
-Fails a build on prose that should never reach a reader, such as an em dash, a semicolon
-joining clauses, a `TODO`, an issue number in a comment or a British spelling. It reads comments,
-Markdown and page text, and leaves code alone, so a semicolon ending a statement passes.
+Fails a build on prose that should never reach a reader, such as an em dash, a semicolon joining
+clauses, a `TODO`, an issue number in a comment or a British spelling. It reads comments, Markdown
+and page text, and leaves code alone, so a semicolon ending a statement passes.
 
 [Changelog](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/CHANGELOG.md) ·
 [Source](https://github.com/jasonsdevspace/tooling/tree/main/packages/prose-check)
@@ -28,7 +28,9 @@ npm install --save-dev --save-exact @jasonsdevspace/prose-check
 ```
 
 It needs Node 24 or later and git. The install pins one exact version, since a minor version can
-fail a build that passed, as [Versions and license](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#versions-and-license) explains.
+fail a build that passed, as
+[Versions and license](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#versions-and-license)
+explains.
 
 Run it in `verify`, beside the other checks:
 

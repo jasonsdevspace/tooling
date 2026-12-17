@@ -21,7 +21,9 @@ printf '\nignore-scripts=true\nallow-git=none\nallow-remote=none\n' >> .npmrc
 The settings are added to the `.npmrc` each package root already has, beside what it holds, after a
 newline in case its last line has none. It needs Node 24.18 or later, the first whose bundled npm is
 11.14.0 or later, and git. The install pins one exact version, since a minor version can fail a
-build that passed, as [Versions and license](https://github.com/jasonsdevspace/tooling/blob/main/packages/repo-check/README.md#versions-and-license) explains.
+build that passed, as
+[Versions and license](https://github.com/jasonsdevspace/tooling/blob/main/packages/repo-check/README.md#versions-and-license)
+explains.
 
 Run it in `verify`, beside the other checks, and in CI:
 

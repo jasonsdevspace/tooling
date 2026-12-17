@@ -1,12 +1,12 @@
 # @jasonsdevspace/config
 
 [![npm version](https://img.shields.io/npm/v/@jasonsdevspace/config)](https://www.npmjs.com/package/@jasonsdevspace/config)
-[![CI](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml)
+[![checks](https://img.shields.io/github/actions/workflow/status/jasonsdevspace/tooling/ci.yml?branch=main&label=checks)](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/npm/l/@jasonsdevspace/config)](https://github.com/jasonsdevspace/tooling/blob/main/packages/config/LICENSE)
 
-The lint, format and TypeScript settings the house's repositories share: ESLint presets, the
-Prettier config and a strict TypeScript base. A rule raised here is raised in every repository that
-moves its pin, rather than in the one copy it was edited in.
+The lint, format and TypeScript settings the jasonsdevspace repositories share: ESLint presets,
+the Prettier config and a strict TypeScript base. A rule raised here is raised in every repository
+that moves its pin, rather than in the one copy it was edited in.
 
 [Changelog](https://github.com/jasonsdevspace/tooling/blob/main/packages/config/CHANGELOG.md) ·
 [Source](https://github.com/jasonsdevspace/tooling/tree/main/packages/config)
@@ -17,13 +17,8 @@ moves its pin, rather than in the one copy it was edited in.
 npm install --save-dev --save-exact @jasonsdevspace/config eslint typescript-eslint typescript@~6.0.0 prettier
 ```
 
-The package brings the lint plugins its presets name, at the versions it was tested with, so a
-plugin update reaches a repository through a release of this package. ESLint, typescript-eslint,
-TypeScript and Prettier stay the repository's own, since they are the tools it runs.
-typescript-eslint names the TypeScript versions it supports, so the TypeScript installed is one in
-its range, the 6.0 line in the line above, and the two move together in the repository's own
-dependency updates. A repository that holds its own copy of a plugin the package brings removes it,
-since ESLint refuses one plugin defined twice.
+The package brings the lint plugins its presets name. ESLint, typescript-eslint, TypeScript and
+Prettier stay the repository's own.
 
 ## The ESLint presets
 
@@ -131,3 +126,8 @@ it reviews, rather than through a version of this package.
 The package is MIT licensed, and the terms are in
 [LICENSE](https://github.com/jasonsdevspace/tooling/blob/main/packages/config/LICENSE). Every plugin
 it installs is MIT licensed.
+
+typescript-eslint names the TypeScript versions it supports, so the TypeScript installed is one in
+its range, the 6.0 line in the install command above, and the two move together in the repository's
+own dependency updates. A repository that holds its own copy of a plugin the package brings removes
+it, since ESLint refuses one plugin defined twice.

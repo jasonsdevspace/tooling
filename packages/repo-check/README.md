@@ -1,23 +1,59 @@
 # @jasonsdevspace/repo-check
 
 [![npm version](https://img.shields.io/npm/v/@jasonsdevspace/repo-check)](https://www.npmjs.com/package/@jasonsdevspace/repo-check)
-[![CI](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml)
+[![checks](https://img.shields.io/github/actions/workflow/status/jasonsdevspace/tooling/ci.yml?branch=main&label=checks)](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/npm/l/@jasonsdevspace/repo-check)](https://github.com/jasonsdevspace/tooling/blob/main/packages/repo-check/LICENSE)
 
-The house's checks of a repository as a whole, each a command of its own. The first,
-`check-installs`, fails a build unless each package root's `.npmrc` holds the npm settings that stop
-install scripts and git and URL dependencies, and the npm that runs it is new enough to read them.
-An install script runs code from every package as it installs, before any test has looked at it,
-which is how a compromised release spreads. npm's own settings stop every install inside the
-project, however it is written, so the check holds a repository to those settings rather than
-reading the commands it runs.
-The second, `check-node`, keeps every place in a repository that names a Node major on the one in
-`.nvmrc`.
+Two checks of a repository as a whole. `check-installs` fails a build unless each package root's
+`.npmrc` stops install scripts and git and URL dependencies, and the npm running it is new enough
+to read those settings. `check-node` fails it wherever a Node major differs from `.nvmrc`.
 
 [Changelog](https://github.com/jasonsdevspace/tooling/blob/main/packages/repo-check/CHANGELOG.md) ·
 [Source](https://github.com/jasonsdevspace/tooling/tree/main/packages/repo-check)
 
+## Setup
+
+```sh
+npm install --save-dev --save-exact @jasonsdevspace/repo-check
+printf '\nignore-scripts=true\nallow-git=none\nallow-remote=none\n' >> .npmrc
+```
+
+The settings are added to the `.npmrc` each package root already has, beside what it holds, after a
+newline in case its last line has none. It needs Node 24.18 or later, the first whose bundled npm is
+11.14.0 or later, and git. The install pins one exact version, since a minor version can fail a
+build that passed, as [Versions and license](https://github.com/jasonsdevspace/tooling/blob/main/packages/repo-check/README.md#versions-and-license) explains.
+
+Run it in `verify`, beside the other checks, and in CI:
+
+```json
+{
+    "scripts": {
+        "installs": "check-installs",
+        "node-check": "check-node",
+        "verify": "npm run installs && npm run node-check && npm run test:run"
+    }
+}
+```
+
+## What a failure looks like
+
+```text
+Install check failed. Each place below lets npm run install scripts or fetch what it should not:
+
+demo/.npmrc  is missing, and each package root holds one with the three settings
+.npmrc:4  allow-git=all lets npm fetch dependencies from git
+```
+
+Each problem names the file, and the line where there is one. The command exits 0 when the
+repository keeps the rule, 1 when it does not, and 2 with how to run it when given an argument or
+run outside a git repository.
+
 ## The rule `check-installs` holds
+
+An install script runs code from every package as it installs, before any test has looked at it,
+which is how a compromised release spreads. npm's own settings stop every install inside the
+project, however it is written, so the check holds a repository to those settings rather than
+reading the commands it runs.
 
 - **Every package root holds a `.npmrc` that sets `ignore-scripts=true`, `allow-git=none` and
   `allow-remote=none`.** The first stops install scripts. The other two stop npm fetching a
@@ -86,43 +122,6 @@ so review is what catches them.
 
 It finds them among every file git tracks and every new one git would add, leaving out what the
 repository ignores.
-
-## Setup
-
-```sh
-npm install --save-dev --save-exact @jasonsdevspace/repo-check
-printf '\nignore-scripts=true\nallow-git=none\nallow-remote=none\n' >> .npmrc
-```
-
-The settings are added to the `.npmrc` each package root already has, beside what it holds, after a
-newline in case its last line has none. It needs Node 24.18 or later, the first whose bundled npm is
-11.14.0 or later, and git. The install pins one exact version, since a minor version can fail a
-build that passed, as [Versions and license](#versions-and-license) explains.
-
-Run it in `verify`, beside the other checks, and in CI:
-
-```json
-{
-    "scripts": {
-        "installs": "check-installs",
-        "node-check": "check-node",
-        "verify": "npm run installs && npm run node-check && npm run test:run"
-    }
-}
-```
-
-## What a failure looks like
-
-```text
-Install check failed. Each place below lets npm run install scripts or fetch what it should not:
-
-demo/.npmrc  is missing, and each package root holds one with the three settings
-.npmrc:4  allow-git=all lets npm fetch dependencies from git
-```
-
-Each problem names the file, and the line where there is one. The command exits 0 when the
-repository keeps the rule, 1 when it does not, and 2 with how to run it when given an argument or
-run outside a git repository.
 
 ## The Node check
 

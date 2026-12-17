@@ -1,7 +1,7 @@
 {
     "name": "@jasonsdevspace/prose-check",
     "version": "0.3.0",
-    "description": "Fails a build on prose that should never reach a reader: em dashes, en dashes as dashes, semicolons joining clauses, process artifacts, issue numbers, British spellings, filler and stock lines, placeholders and emoji, in comments, docs and page text.",
+    "description": "Fails a build on prose that should never reach a reader, such as an em dash, a semicolon joining clauses, a TODO, an issue number in a comment or a British spelling.",
     "keywords": [
         "prose",
         "lint",

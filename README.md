@@ -53,7 +53,7 @@ Node and a bundler resolve it.
 
 The decisions behind this repository, with the options each turned down, are in
 [docs/decisions](docs/decisions/README.md), starting with why the house's build tools live here
-rather than beside the design kit.
+rather than beside design-kit.
 
 ## License
 

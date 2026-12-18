@@ -1,4 +1,4 @@
-# 1. The house's build tools live in this repository, apart from the design kit
+# 1. The house's build tools live in this repository, apart from design-kit
 
 **Status:** accepted
 

@@ -45,7 +45,7 @@ jobs:
                   AUTHOR: ${{ github.event.pull_request.user.login }}
               run: |
                   if [ -z "$TITLE" ]; then
-                      echo "this check runs only for a pull request, and was called without one"
+                      echo "::error::this check runs only for a pull request, and was called without one"
                       exit 1
                   fi
                   BODY=${BODY//$'\r'/}
@@ -54,15 +54,18 @@ jobs:
                   else
                       printf '%s\n\n%s\n' "$TITLE" "$BODY" > "$RUNNER_TEMP/message"
                   fi
-                  values=$(node -p "const p = JSON.parse(require('node:fs').readFileSync('package-lock.json', 'utf8')).packages?.['node_modules/@jasonsdevspace/prose-check']; [p?.version ?? '', p?.resolved ?? '', p?.integrity ?? ''].join('\n')")
+                  if ! values=$(node -p "const p = JSON.parse(require('node:fs').readFileSync('package-lock.json', 'utf8')).packages?.['node_modules/@jasonsdevspace/prose-check']; [p?.version ?? '', p?.resolved ?? '', p?.integrity ?? ''].join('\n')" 2>/dev/null); then
+                      echo "::error::package-lock.json could not be read"
+                      exit 1
+                  fi
                   { read -r version || true; read -r resolved || true; read -r integrity || true; } <<< "$values"
                   if [ -z "$version" ]; then
-                      echo "the lockfile names no version of the prose check"
+                      echo "::error::the lockfile names no version of the prose check"
                       exit 1
                   fi
                   if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] ||
                       [ "$resolved" != "https://registry.npmjs.org/@jasonsdevspace/prose-check/-/prose-check-$version.tgz" ]; then
-                      echo "the lockfile resolves the prose check outside the npm registry"
+                      echo "::error::the lockfile resolves the prose check outside the npm registry"
                       exit 1
                   fi
                   curl --fail --silent --show-error --proto '=https' --max-time 60 --retry 3 --retry-connrefused --output "$RUNNER_TEMP/prose-check.tgz" "$resolved"
@@ -72,14 +75,20 @@ jobs:
                       [ "$entry" = "$computed" ] && matched=yes
                   done
                   if [ -z "$matched" ]; then
-                      echo "the prose check's tarball does not match the lockfile's hash"
+                      echo "::error::the prose check's tarball does not match the lockfile's hash"
                       exit 1
                   fi
                   mkdir "$RUNNER_TEMP/prose-check"
                   tar -xzf "$RUNNER_TEMP/prose-check.tgz" -C "$RUNNER_TEMP/prose-check"
                   checker="$RUNNER_TEMP/prose-check/package/bin/check-commit-message.mjs"
                   if [ ! -f "$checker" ]; then
-                      echo "the lockfile pins prose check $version, which has no check-commit-message, so move it to 0.3.0 or later"
+                      echo "::error::the lockfile pins prose check $version, which has no check-commit-message, so move it to 0.3.0 or later"
                       exit 1
                   fi
-                  node "$checker" --as-is "$RUNNER_TEMP/message"
+                  # The reason goes on the run's page, as one line that starts as an error. A control
+                  # character in it becomes a space, so a prose check that quotes the title or the
+                  # body cannot start a workflow command with their text.
+                  if ! said=$(node "$checker" --as-is "$RUNNER_TEMP/message" 2>&1); then
+                      echo "::error::${said//[[:cntrl:]]/ }"
+                      exit 1
+                  fi

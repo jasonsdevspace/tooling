@@ -607,6 +607,8 @@ describe('the shared pull request message workflow', () => {
         readonly author?: string;
         /** Serve a tarball without the commit message command, as a release before 0.3.0 is. */
         readonly missing?: boolean;
+        /** Serve a tarball whose commit message command refuses every message, saying this. */
+        readonly says?: string;
     }
 
     /**
@@ -615,12 +617,13 @@ describe('the shared pull request message workflow', () => {
      * given. An entry of `null` leaves the prose check out of the lockfile.
      */
     const ends = (given: Case = {}) => {
-        const { entry, title, body, author, missing } = {
+        const { entry, title, body, author, missing, says } = {
             entry: {},
             title: 'Check each pull request title',
             body: 'A plain body.',
             author: 'someone',
             missing: false,
+            says: undefined,
             ...given,
         };
         const dir = mkdtempSync(join(work, 'case-'));
@@ -641,11 +644,17 @@ describe('the shared pull request message workflow', () => {
                   };
         let served = tarball;
         let recorded = integrity;
-        if (missing) {
+        if (missing || says !== undefined) {
             const unpacked = join(dir, 'old');
             mkdirSync(unpacked);
             spawnSync('tar', ['-xzf', tarball, '-C', unpacked]);
-            rmSync(join(unpacked, 'package/bin/check-commit-message.mjs'));
+            const command = join(unpacked, 'package/bin/check-commit-message.mjs');
+            rmSync(command);
+            if (says !== undefined)
+                writeFileSync(
+                    command,
+                    `console.error(${JSON.stringify(says)});\nprocess.exit(1);\n`
+                );
             served = join(dir, 'old.tgz');
             spawnSync('tar', ['-czf', served, '-C', unpacked, 'package']);
             recorded = `sha512-${createHash('sha512').update(readFileSync(served)).digest('base64')}`;
@@ -656,7 +665,7 @@ describe('the shared pull request message workflow', () => {
                 : {
                       'node_modules/@jasonsdevspace/prose-check': {
                           ...packages['node_modules/@jasonsdevspace/prose-check'],
-                          ...(missing ? { integrity: recorded } : {}),
+                          ...(served !== tarball ? { integrity: recorded } : {}),
                       },
                   };
         writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ packages: lock }));
@@ -714,7 +723,7 @@ describe('the shared pull request message workflow', () => {
     });
 
     it('passes a plain title and body from the tarball the lockfile names, installing nothing', () => {
-        expect(ends().status).toBe(0);
+        expect(ends()).toEqual({ status: 0, output: '' });
         expect(text.replace(/^\s*#.*$/gm, '')).not.toMatch(
             /\bnpx\b|\bnpm (?:exec|x|ci|install|i|add)\b/
         );
@@ -723,7 +732,15 @@ describe('the shared pull request message workflow', () => {
     it('refuses a title that breaks a prose rule, naming the rule', () => {
         const refused = ends({ title: `Check each title ${String.fromCodePoint(0x2014)} twice` });
         expect(refused.status).toBe(1);
-        expect(refused.output).toContain('em dash');
+        expect(refused.output).toMatch(/^::error::The commit message .*em dash.* in the title\b/);
+    });
+
+    it('keeps a reason that quotes the message on one line, so its text starts no command', () => {
+        const refused = ends({ says: 'quotes a\n::warning::b\r::warning::c' });
+        expect(refused).toEqual({
+            status: 1,
+            output: '::error::quotes a ::warning::b ::warning::c\n',
+        });
     });
 
     it("holds only Dependabot's title to the rules, since its body quotes release notes", () => {
@@ -738,19 +755,23 @@ describe('the shared pull request message workflow', () => {
     it('stops when called for anything but a pull request, which has no title', () => {
         const refused = ends({ title: '' });
         expect(refused.status).toBe(1);
-        expect(refused.output).toContain('only for a pull request');
+        expect(refused.output).toContain('::error::this check runs only for a pull request');
     });
 
     it('refuses a tarball whose hash is not the one the lockfile records', () => {
         const refused = ends({ entry: { integrity: `${integrity.slice(0, -6)}AAAAA=` } });
         expect(refused.status).toBe(1);
-        expect(refused.output).toContain("does not match the lockfile's hash");
+        expect(refused.output).toContain(
+            "::error::the prose check's tarball does not match the lockfile's hash"
+        );
     });
 
     it('refuses a lockfile that records only a sha1 hash', () => {
         const refused = ends({ entry: { integrity: 'sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=' } });
         expect(refused.status).toBe(1);
-        expect(refused.output).toContain("does not match the lockfile's hash");
+        expect(refused.output).toContain(
+            "::error::the prose check's tarball does not match the lockfile's hash"
+        );
     });
 
     it('refuses an address that is not the registry address of the version the lockfile names', () => {
@@ -761,7 +782,9 @@ describe('the shared pull request message workflow', () => {
         ]) {
             const refused = ends({ entry: { resolved } });
             expect(refused.status, resolved).toBe(1);
-            expect(refused.output, resolved).toContain('outside the npm registry');
+            expect(refused.output, resolved).toContain(
+                '::error::the lockfile resolves the prose check outside the npm registry'
+            );
         }
         const crafted = 'x/../../../evil/-/evil-1.0.0';
         expect(
@@ -777,10 +800,10 @@ describe('the shared pull request message workflow', () => {
     it('stops on a lockfile that names no version of the prose check, or leaves it out', () => {
         const unnamed = ends({ entry: { version: '' } });
         expect(unnamed.status).toBe(1);
-        expect(unnamed.output).toContain('names no version of the prose check');
+        expect(unnamed.output).toContain('::error::the lockfile names no version');
         const left = ends({ entry: null });
         expect(left.status).toBe(1);
-        expect(left.output).toContain('names no version of the prose check');
+        expect(left.output).toContain('::error::the lockfile names no version');
     });
 
     it('reads the lockfile as data, so a lockfile that is a folder of code runs nothing', () => {
@@ -797,7 +820,7 @@ describe('the shared pull request message workflow', () => {
     it('says to move a prose check too old to have the commit message command', () => {
         const old = ends({ entry: {}, missing: true });
         expect(old.status).toBe(1);
-        expect(old.output).toContain('move it to 0.3.0 or later');
+        expect(old.output).toMatch(/^::error::.*move it to 0\.3\.0 or later$/m);
     });
 
     it('checks a body with Windows line ends as it checks the same body with plain ones', () => {

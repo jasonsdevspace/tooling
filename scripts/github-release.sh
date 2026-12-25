@@ -47,6 +47,10 @@ if [ -n "${NOTES_LEAD:-}" ]; then
     { printf '%s\n\n' "$NOTES_LEAD"; cat notes.md; } > notes-with-lead.md
     mv notes-with-lead.md notes.md
 fi
+# GitHub draws each line break in a release's notes as a break on the page, so each paragraph and
+# list item of the wrapped entry is joined into one line.
+awk -f "$(dirname "${BASH_SOURCE[0]}")/unwrap-notes.awk" notes.md > notes-unwrapped.md
+mv notes-unwrapped.md notes.md
 
 gh release create "$tag" --title "$title" --notes-file notes.md "$@"
 said "### Released on GitHub"$'\n\n'"[$named]($url), with the changelog entry as its notes."

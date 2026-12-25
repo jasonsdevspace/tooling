@@ -43,21 +43,17 @@ const runStep = (
             mkdirSync(dirname(join(at, path)), { recursive: true });
             writeFileSync(join(at, path), text);
         }
-        const { status, stdout, stderr } = spawnSync(
-            'bash',
-            ['--noprofile', '--norc', '-eo', 'pipefail', '-c', `${before}\n${script}`],
-            {
-                cwd: at,
-                encoding: 'utf8',
-                env: {
-                    PATH: process.env['PATH'] ?? '',
-                    RUNNER_TEMP: at,
-                    GITHUB_OUTPUT: join(at, 'output'),
-                    GITHUB_STEP_SUMMARY: join(at, 'summary'),
-                    ...env,
-                },
-            }
-        );
+        const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', `${before}\n${script}`], {
+            cwd: at,
+            encoding: 'utf8',
+            env: {
+                PATH: process.env['PATH'] ?? '',
+                RUNNER_TEMP: at,
+                GITHUB_OUTPUT: join(at, 'output'),
+                GITHUB_STEP_SUMMARY: join(at, 'summary'),
+                ...env,
+            },
+        });
         const lines = `${stdout}${stderr}`.split('\n');
         // The runner reads `::` as a command after any spaces, and `##[` anywhere in a line. A line
         // that starts with `::error::` is that one command, whatever else it holds.

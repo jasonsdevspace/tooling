@@ -54,7 +54,10 @@ jobs:
                   else
                       printf '%s\n\n%s\n' "$TITLE" "$BODY" > "$RUNNER_TEMP/message"
                   fi
-                  values=$(node -p "const p = JSON.parse(require('node:fs').readFileSync('package-lock.json', 'utf8')).packages?.['node_modules/@jasonsdevspace/prose-check']; [p?.version ?? '', p?.resolved ?? '', p?.integrity ?? ''].join('\n')")
+                  if ! values=$(node -p "const p = JSON.parse(require('node:fs').readFileSync('package-lock.json', 'utf8')).packages?.['node_modules/@jasonsdevspace/prose-check']; [p?.version ?? '', p?.resolved ?? '', p?.integrity ?? ''].join('\n')" 2>/dev/null); then
+                      echo "::error::package-lock.json could not be read"
+                      exit 1
+                  fi
                   { read -r version || true; read -r resolved || true; read -r integrity || true; } <<< "$values"
                   if [ -z "$version" ]; then
                       echo "::error::the lockfile names no version of the prose check"

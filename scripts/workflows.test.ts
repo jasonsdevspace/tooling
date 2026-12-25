@@ -602,6 +602,8 @@ describe('the shared pull request message workflow', () => {
     /** One case of the step: a lockfile entry's fields over the real ones, a title, a body and an author. */
     interface Case {
         readonly entry?: Readonly<Record<string, string>> | null;
+        /** The text of the lockfile, in place of one written from the entry. */
+        readonly lockfile?: string;
         readonly title?: string;
         readonly body?: string;
         readonly author?: string;
@@ -617,13 +619,14 @@ describe('the shared pull request message workflow', () => {
      * given. An entry of `null` leaves the prose check out of the lockfile.
      */
     const ends = (given: Case = {}) => {
-        const { entry, title, body, author, missing, says } = {
+        const { entry, title, body, author, missing, says, lockfile } = {
             entry: {},
             title: 'Check each pull request title',
             body: 'A plain body.',
             author: 'someone',
             missing: false,
             says: undefined,
+            lockfile: undefined,
             ...given,
         };
         const dir = mkdtempSync(join(work, 'case-'));
@@ -668,7 +671,10 @@ describe('the shared pull request message workflow', () => {
                           ...(served !== tarball ? { integrity: recorded } : {}),
                       },
                   };
-        writeFileSync(join(dir, 'package-lock.json'), JSON.stringify({ packages: lock }));
+        writeFileSync(
+            join(dir, 'package-lock.json'),
+            lockfile ?? JSON.stringify({ packages: lock })
+        );
         writeFileSync(
             join(bin, 'curl'),
             `#!/bin/bash\nwhile [ $# -gt 1 ]; do [ "$1" = --output ] && out=$2; shift; done\ncp "${served}" "$out"\n`
@@ -804,6 +810,13 @@ describe('the shared pull request message workflow', () => {
         const left = ends({ entry: null });
         expect(left.status).toBe(1);
         expect(left.output).toContain('::error::the lockfile names no version');
+    });
+
+    it('says when the lockfile cannot be read, and prints none of its text', () => {
+        expect(ends({ lockfile: '{"a":\n::warning::x\n}' })).toEqual({
+            status: 1,
+            output: '::error::package-lock.json could not be read\n',
+        });
     });
 
     it('reads the lockfile as data, so a lockfile that is a folder of code runs nothing', () => {

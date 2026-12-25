@@ -106,7 +106,7 @@ jobs:
                   npm pack --workspace @jasonsdevspace/prose-check --pack-destination "$RUNNER_TEMP"
                   tarballs=("$RUNNER_TEMP"/jasonsdevspace-prose-check-*.tgz)
                   if [ "${#tarballs[@]}" -ne 1 ] || [ ! -f "${tarballs[0]}" ]; then
-                      echo "packing made ${#tarballs[@]} tarballs, not one"
+                      echo "::error::packing did not make exactly one tarball"
                       exit 1
                   fi
                   sum=$(sha256sum "${tarballs[0]}" | cut -d' ' -f1)
@@ -128,7 +128,10 @@ jobs:
               run: |
                   node -e "import('./scripts/floor.mjs').then(({ floorOf }) => {
                       const floor = floorOf(require('./packages/prose-check/package.json').engines.node);
-                      if (floor === undefined) throw new Error('engines.node is not a range the oldest Node check can read');
+                      if (floor === undefined) {
+                          console.error('::error::engines.node is not a range the oldest Node check can read');
+                          process.exit(1);
+                      }
                       console.log(floor);
                   })" > prose-check-floor
 
@@ -160,7 +163,7 @@ jobs:
               run: |
                   node -e "require('fs').writeFileSync('dashed.md', 'a' + String.fromCodePoint(0x2014) + 'b\n')"
                   if ./node_modules/.bin/check-prose; then
-                      echo "the check passed a file with an em dash in it"
+                      echo "::error::the check passed a file with an em dash in it"
                       exit 1
                   fi
 
@@ -170,7 +173,10 @@ jobs:
                   node --input-type=module -e "
                       import { proseProblems } from '@jasonsdevspace/prose-check';
                       const found = proseProblems('body.md', 'a' + String.fromCodePoint(0x2014) + 'b');
-                      if (found.length !== 1) throw new Error('found ' + found.length + ' problems, not one');
+                      if (found.length !== 1) {
+                          console.error('::error::found ' + found.length + ' problems, not one');
+                          process.exit(1);
+                      }
                   "
 
             # The commit message command from the same tarball: a plain message passes, and one
@@ -185,7 +191,7 @@ jobs:
                   status=0
                   ./node_modules/.bin/check-commit-message message 2> refused || status=$?
                   if [ "$status" -ne 1 ] || ! grep -q 'British spelling' refused; then
-                      echo "the command did not refuse a British spelling with status 1, it gave $status:"
+                      echo "::error::the command did not refuse a British spelling with status 1, it gave $status"
                       cat refused
                       exit 1
                   fi
@@ -222,7 +228,7 @@ jobs:
                   ./node_modules/.bin/check-prose
                   node -e "require('fs').writeFileSync('dashed.md', 'a' + String.fromCodePoint(0x2014) + 'b\n')"
                   if ./node_modules/.bin/check-prose; then
-                      echo "the check passed a file with an em dash in it"
+                      echo "::error::the check passed a file with an em dash in it"
                       exit 1
                   fi
 
@@ -266,7 +272,7 @@ jobs:
                   npm pack --workspace @jasonsdevspace/repo-check --pack-destination "$RUNNER_TEMP"
                   tarballs=("$RUNNER_TEMP"/jasonsdevspace-repo-check-*.tgz)
                   if [ "${#tarballs[@]}" -ne 1 ] || [ ! -f "${tarballs[0]}" ]; then
-                      echo "packing made ${#tarballs[@]} tarballs, not one"
+                      echo "::error::packing did not make exactly one tarball"
                       exit 1
                   fi
                   sum=$(sha256sum "${tarballs[0]}" | cut -d' ' -f1)
@@ -288,7 +294,10 @@ jobs:
               run: |
                   node -e "import('./scripts/floor.mjs').then(({ floorOf }) => {
                       const floor = floorOf(require('./packages/repo-check/package.json').engines.node);
-                      if (floor === undefined) throw new Error('engines.node is not a range the oldest Node check can read');
+                      if (floor === undefined) {
+                          console.error('::error::engines.node is not a range the oldest Node check can read');
+                          process.exit(1);
+                      }
                       console.log(floor);
                   })" > repo-check-floor
 
@@ -329,7 +338,7 @@ jobs:
                       status=0
                       ./node_modules/.bin/check-installs 2> refused || status=$?
                       if [ "$status" -ne 1 ] || ! grep -q "$1" refused || ! grep -q "$2" refused; then
-                          echo "the command did not refuse $1 for $2 with status 1, it gave $status:"
+                          echo "::error::the command did not refuse $1 for $2 with status 1, it gave $status"
                           cat refused
                           exit 1
                       fi
@@ -372,7 +381,7 @@ jobs:
                   ./node_modules/.bin/check-installs
                   printf 'ignore-scripts=false\nallow-git=none\nallow-remote=none\n' > .npmrc
                   if ./node_modules/.bin/check-installs; then
-                      echo "the check passed a .npmrc that turns install scripts back on"
+                      echo "::error::the check passed a .npmrc that turns install scripts back on"
                       exit 1
                   fi
 
@@ -416,7 +425,7 @@ jobs:
                   npm pack --workspace @jasonsdevspace/config --pack-destination "$RUNNER_TEMP"
                   tarballs=("$RUNNER_TEMP"/jasonsdevspace-config-*.tgz)
                   if [ "${#tarballs[@]}" -ne 1 ] || [ ! -f "${tarballs[0]}" ]; then
-                      echo "packing made ${#tarballs[@]} tarballs, not one"
+                      echo "::error::packing did not make exactly one tarball"
                       exit 1
                   fi
                   sum=$(sha256sum "${tarballs[0]}" | cut -d' ' -f1)
@@ -438,7 +447,10 @@ jobs:
               run: |
                   node -e "import('./scripts/floor.mjs').then(({ floorOf }) => {
                       const floor = floorOf(require('./packages/config/package.json').engines.node);
-                      if (floor === undefined) throw new Error('engines.node is not a range the oldest Node check can read');
+                      if (floor === undefined) {
+                          console.error('::error::engines.node is not a range the oldest Node check can read');
+                          process.exit(1);
+                      }
                       console.log(floor);
                   })" > config-floor
 
@@ -461,7 +473,7 @@ jobs:
                   cd "$RUNNER_TEMP/consumer"
                   printf 'ignore-scripts=true\n' > .npmrc
                   npm init -y
-                  peers=$(node -p "const d = require('$GITHUB_WORKSPACE/package.json').devDependencies; ['eslint', 'typescript-eslint', 'typescript', 'prettier', 'eslint-plugin-react-hooks'].map((name) => { if (!/^\d+\.\d+\.\d+$/.test(d[name] ?? '')) throw new Error(name + ' is not pinned to an exact version'); return name + '@' + d[name]; }).join(' ')")
+                  peers=$(node -p "const d = require('$GITHUB_WORKSPACE/package.json').devDependencies; ['eslint', 'typescript-eslint', 'typescript', 'prettier', 'eslint-plugin-react-hooks'].map((name) => { if (!/^\d+\.\d+\.\d+$/.test(d[name] ?? '')) { console.error('::error::' + name + ' is not pinned to an exact version'); process.exit(1); } return name + '@' + d[name]; }).join(' ')")
                   npm install --engine-strict --ignore-scripts --allow-git=none --allow-remote=none --save-dev "$RUNNER_TEMP"/jasonsdevspace-config-*.tgz $peers
                   npm pkg set type=module prettier=@jasonsdevspace/config/prettier
                   cat > eslint.config.js <<'JS'
@@ -491,7 +503,7 @@ jobs:
                       status=0
                       "$@" > refused 2>&1 || status=$?
                       if [ "$status" -ne "$expected" ] || ! grep -q "$named" refused; then
-                          echo "$* did not refuse with status $expected naming $named, it gave $status:"
+                          echo "::error::$* did not refuse with status $expected naming $named, it gave $status"
                           cat refused
                           exit 1
                       fi

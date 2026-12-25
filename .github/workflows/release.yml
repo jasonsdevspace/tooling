@@ -76,7 +76,7 @@ jobs:
                       repo-check-v*) package=repo-check ;;
                       config-v*) package=config ;;
                       *)
-                          echo "$TAG names no package this workflow releases"
+                          echo "::error::$TAG names no package this workflow releases"
                           exit 1
                           ;;
                   esac
@@ -84,25 +84,24 @@ jobs:
                   version="${TAG#"$package"-v}"
                   declared=$(node -p "require('./$dir/package.json').version")
                   if [ "$version" != "$declared" ]; then
-                      echo "the tag says $version but $dir/package.json says $declared"
+                      echo "::error::the tag says $version but $dir/package.json says ${declared//[[:cntrl:]]/ }"
                       exit 1
                   fi
                   if ! grep -qxF -- "## $version" "$dir/CHANGELOG.md"; then
-                      echo "$dir/CHANGELOG.md has no entry for $version"
+                      echo "::error::$dir/CHANGELOG.md has no entry for $version"
                       exit 1
                   fi
                   if grep -qiE '^##[[:space:]]+\[?unreleased\]?[[:space:]]*$' "$dir/CHANGELOG.md"; then
-                      echo "$dir/CHANGELOG.md still has an Unreleased heading, which ## $version replaces"
+                      echo "::error::$dir/CHANGELOG.md still has an Unreleased heading, which ## $version replaces"
                       exit 1
                   fi
                   left=$(find "$dir/changes" ! -type d ! -path "$dir/changes/README.md")
                   if [ -n "$left" ]; then
-                      echo "fold these change files into $dir/CHANGELOG.md and delete them:"
-                      echo "$left"
+                      echo "::error::fold these change files into $dir/CHANGELOG.md and delete them: ${left//[[:cntrl:]]/ }"
                       exit 1
                   fi
                   if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-                      echo "the tagged commit is not on main"
+                      echo "::error::the tagged commit is not on main"
                       exit 1
                   fi
                   echo "package=$package" >> "$GITHUB_OUTPUT"
@@ -173,7 +172,7 @@ jobs:
                   curl -fsSL --retry 3 --retry-all-errors "https://registry.npmjs.org/npm/-/npm-$NPM_VERSION.tgz" -o "$tarball"
                   got="sha512-$(openssl dgst -sha512 -binary "$tarball" | base64 | tr -d '\n')"
                   if [ "$got" != "$NPM_INTEGRITY" ]; then
-                      echo "npm $NPM_VERSION does not match its pinned checksum"
+                      echo "::error::npm $NPM_VERSION does not match its pinned checksum"
                       exit 1
                   fi
                   npm install -g --offline --ignore-scripts "$tarball"
@@ -202,17 +201,21 @@ jobs:
                   fi
                   tarball="$RUNNER_TEMP/package/jasonsdevspace-$PACKAGE-$VERSION.tgz"
                   if [ ! -f "$tarball" ]; then
-                      echo "the packed package is not $VERSION"
-                      ls "$RUNNER_TEMP/package"
+                      # Any job can choose the names in an artifact, so they print as one line.
+                      held=$(ls "$RUNNER_TEMP/package") || held=nothing
+                      echo "::error::the packed package is not $VERSION, the artifact holds: ${held//[[:cntrl:]]/ }"
                       exit 1
                   fi
                   # Any job in the run can replace an artifact, but none can change the checksum
                   # the oldest Node check reported, so a swapped tarball stops here.
                   if [ -z "$SHA256" ]; then
-                      echo "the checks reported no checksum for the packed package"
+                      echo "::error::the checks reported no checksum for the packed package"
                       exit 1
                   fi
-                  echo "$SHA256  $tarball" | sha256sum -c -
+                  if ! echo "$SHA256  $tarball" | sha256sum -c -; then
+                      echo "::error::the packed package does not match the checksum the checks reported"
+                      exit 1
+                  fi
                   tag=latest
                   [ "$PRERELEASE" = "true" ] && tag=next
                   npm stage publish "$tarball" --provenance --access public --tag "$tag"

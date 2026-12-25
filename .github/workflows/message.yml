@@ -47,4 +47,10 @@ jobs:
                   else
                       printf '%s\n\n%s\n' "$TITLE" "$BODY" > "$RUNNER_TEMP/message"
                   fi
-                  node packages/prose-check/bin/check-commit-message.mjs --as-is "$RUNNER_TEMP/message"
+                  # The reason goes on the run's page, as one line that starts as an error. A control
+                  # character in it becomes a space, so a check that quotes the title or the body
+                  # cannot start a workflow command with their text.
+                  if ! said=$(node packages/prose-check/bin/check-commit-message.mjs --as-is "$RUNNER_TEMP/message" 2>&1); then
+                      echo "::error::${said//[[:cntrl:]]/ }"
+                      exit 1
+                  fi

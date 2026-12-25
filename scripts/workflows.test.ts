@@ -18,6 +18,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 import { floorOf } from './floor.mjs';
 import { repositoryFiles } from './repository.mjs';
+import { jobsOf, runOf, stepsOf } from './workflow-text';
 
 /*
  * What the workflows promise that only reading them can hold: npx run only with --no-install, every
@@ -28,44 +29,6 @@ import { repositoryFiles } from './repository.mjs';
 const workflows = repositoryFiles(import.meta.url, (path) =>
     /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)
 );
-
-/** One step of a workflow: how far its dash is indented, and its lines. */
-interface Step {
-    readonly indent: string;
-    readonly text: string;
-}
-
-/**
- * A workflow's steps, each with its lines, read without comments or Windows line ends. A comment
- * after a value is dropped as well as a line of one, so a step that mentions a flag in a comment
- * is not taken for using it.
- */
-const stepsOf = (text: string): Step[] =>
-    [
-        ...`${text}\n`
-            .replace(/\r\n/g, '\n')
-            .replace(/^[ \t]*#.*\n/gm, '')
-            .replace(/[ \t]+#[ \t].*$/gm, '')
-            .matchAll(/^( *)- .*\n(?:\1 {2}.*\n|[ \t]*\n)*/gm),
-    ].map(([step = '', indent = '']) => ({ indent, text: step }));
-
-/** A workflow's jobs, each by its id with the lines under it, read without comments. */
-const jobsOf = (text: string) => {
-    const lines = `${text}\n`
-        .replace(/\r\n/g, '\n')
-        .replace(/^[ \t]*#.*\n/gm, '')
-        .replace(/[ \t]+#[ \t].*$/gm, '');
-    const start = lines.search(/^jobs:/m);
-    if (start < 0) return [];
-    return lines
-        .slice(start)
-        .split(/^ {4}(?=[A-Za-z_][\w-]*:\s*$)/m)
-        .slice(1)
-        .map((block) => ({
-            id: block.slice(0, block.indexOf(':')),
-            body: `\n${block.slice(block.indexOf('\n') + 1)}`,
-        }));
-};
 
 /** What the lockfile records for one installed package. */
 type LockEntry = {
@@ -509,7 +472,7 @@ describe('the release workflow', () => {
 
     it('releases only a commit on main', () => {
         expect(job('agree')).toMatch(
-            /^ {18}if ! git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main; then\n {22}echo "the tagged commit is not on main"\n {22}exit 1\n/m
+            /^ {18}if ! git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main; then\n {22}echo "::error::the tagged commit is not on main"\n {22}exit 1\n/m
         );
     });
 
@@ -539,23 +502,6 @@ describe('the release workflow', () => {
 
 /** The workflow each app repository calls to check a pull request's title and body. */
 const PR_MESSAGE = '.github/workflows/pr-message.yml';
-
-/**
- * The shell a step runs, read from its `run: |` block with the block's own indent taken off, so a
- * test can run it as GitHub would.
- */
-const runOf = (step: string): string => {
-    const lines = step.split('\n');
-    const at = lines.findIndex((line) => /^\s+run: \|\s*$/.test(line));
-    if (at < 0) return '';
-    const block = lines.slice(at + 1);
-    const kept = block.filter((line) => line.trim() !== '');
-    const indent = Math.min(...kept.map((line) => line.length - line.trimStart().length));
-    return block
-        .map((line) => line.slice(indent))
-        .join('\n')
-        .trimEnd();
-};
 
 describe('the shared pull request message workflow', () => {
     const text = workflows.get(PR_MESSAGE) ?? '';

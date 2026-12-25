@@ -25,8 +25,8 @@ Every file is held to one style, which the prose check enforces: no em dashes, n
 clauses, American spelling, no issue numbers in comments, and no notes about the process, such as a
 list of what is left to do, in anything a reader sees. A commit message says what changed and why in
 plain sentences, held to the same prose rules, and names the work rather than whatever tool wrote
-it, which the prose check's `check-commit-message` command enforces. Installing with `npm ci` sets
-that command up as a hook on each commit, and CI runs it on a pull request's title and body.
+it, which the prose check's `check-commit-message` command enforces. `npm run prepare` sets that
+command up as a hook on each commit, and CI runs it on a pull request's title and body.
 
 ## Issues
 

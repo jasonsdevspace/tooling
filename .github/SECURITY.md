@@ -14,15 +14,18 @@ so upgrade to pick up a fix.
 ## What is in scope
 
 These are tools that run in a repository's own checks, on a developer's machine and in CI, not a
-deployed service: the prose check, `@jasonsdevspace/prose-check`, and the repo check,
-`@jasonsdevspace/repo-check`. Reports about the code are welcome, especially a way for a
-repository's files or its settings to make either check read a file outside the repository, run a
-command other than git, take far longer than its text warrants, or pass a repository that lets npm
-run install scripts.
+deployed service: the prose check, `@jasonsdevspace/prose-check`, the repo check,
+`@jasonsdevspace/repo-check`, the shared lint, format and TypeScript settings,
+`@jasonsdevspace/config`, and the workflow other repositories call to check a pull request's title
+and body. Reports about the code are welcome, especially a way for a repository's files or its
+settings to make either check read a file outside the repository, run a command other than git, take
+far longer than its text warrants, or pass a repository that lets npm run install scripts, or for a
+pull request's text to do more in the workflow than be checked.
 
 ## Dependencies and licenses
 
-Neither package depends on anything at run time. Everything the repository installs beside them is
-a tool for checking the code, and none of it ships. Among them, a lint plugin is under the GNU
-Lesser General Public License, and a CSS parser that a test tool brings in is under the Mozilla
-Public License, both accepted for tools that run only in development.
+The prose check and the repo check depend on nothing at run time. The config package installs the
+lint plugins its presets use, all under the MIT license. Everything else the repository installs is
+a tool for checking the code, and none of it ships. Among them, a CSS parser that a test tool brings
+in is under the Mozilla Public License, and a table of browser versions that a lint plugin brings in
+is under Creative Commons Attribution 4.0, both accepted for tools that run only in development.

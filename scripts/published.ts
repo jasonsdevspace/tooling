@@ -22,3 +22,6 @@ export const published = readdirSync(root)
         ) as Manifest,
     }))
     .filter(({ manifest }) => manifest.private !== true);
+
+// A test that loops over nothing passes, so an empty list stops each file that reads it.
+if (published.length === 0) throw new Error('packages/ holds no published package');

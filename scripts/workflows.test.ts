@@ -12,9 +12,9 @@ import { repositoryFiles } from './repository.mjs';
 import { jobsOf, stepsOf } from './workflow-text';
 
 /*
- * What the workflows promise that only reading them can hold: npx run only with --no-install, every
- * job on a named image with a time limit, and a release that publishes each package from its own
- * tag, artifact and checksum, from a job that holds the publishing token and does nothing else.
+ * What the workflows promise that only reading them can hold: every job on a named image with a
+ * time limit, and a release that publishes each package from its own tag, artifact and checksum,
+ * from a job that holds the publishing token and does nothing else.
  */
 
 const workflows = repositoryFiles(import.meta.url, (path) =>

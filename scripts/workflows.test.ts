@@ -257,7 +257,7 @@ describe('the workflows', () => {
             const body = ciJob(`${name}-floor`);
             // A skipped job counts as a passed check, so these run after a failed packing job.
             expect(body, name).toMatch(/^ {8}needs: pack$/m);
-            expect(body, name).toMatch(/^ {8}if: \$\{\{ !cancelled\(\) \}\}$/m);
+            expect(body, name).toMatch(/^ {8}if: \$\{\{ always\(\) \}\}$/m);
             const steps = stepsOf(body);
             const check = steps.findIndex(({ text }) =>
                 text.includes(`run: scripts/check-packed.sh ${name}\n`)

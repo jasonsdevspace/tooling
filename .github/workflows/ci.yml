@@ -141,9 +141,9 @@ jobs:
     prose-check-floor:
         name: Prose check on oldest Node
         needs: pack
-        # Run even where packing failed, so this required check fails rather than being skipped,
-        # which GitHub counts as passed.
-        if: ${{ !cancelled() }}
+        # Run even where packing failed or was canceled, so this required check fails rather than
+        # being skipped, which GitHub counts as passed.
+        if: ${{ always() }}
         runs-on: ubuntu-26.04
         timeout-minutes: 10
         steps:
@@ -277,9 +277,9 @@ jobs:
     repo-check-floor:
         name: Repo check on oldest Node
         needs: pack
-        # Run even where packing failed, so this required check fails rather than being skipped,
-        # which GitHub counts as passed.
-        if: ${{ !cancelled() }}
+        # Run even where packing failed or was canceled, so this required check fails rather than
+        # being skipped, which GitHub counts as passed.
+        if: ${{ always() }}
         runs-on: ubuntu-26.04
         timeout-minutes: 10
         steps:
@@ -395,9 +395,9 @@ jobs:
     config-floor:
         name: Config on oldest Node
         needs: pack
-        # Run even where packing failed, so this required check fails rather than being skipped,
-        # which GitHub counts as passed.
-        if: ${{ !cancelled() }}
+        # Run even where packing failed or was canceled, so this required check fails rather than
+        # being skipped, which GitHub counts as passed.
+        if: ${{ always() }}
         runs-on: ubuntu-26.04
         timeout-minutes: 10
         steps:

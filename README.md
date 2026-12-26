@@ -45,8 +45,8 @@ CI runs each of them too:
 
 CI also checks that the lockfile matches each package's manifest. It packs each package, checks its
 manifest against what the tarball holds, and installs it in an empty repository on the oldest Node
-its engines admit and on the project's Node, where its command passes a repository that keeps its
-rules, refuses one that breaks them, and type-checks as Node and a bundler resolve it.
+its engines admit, where its command passes a repository that keeps its rules, refuses one that
+breaks them, and type-checks as Node and a bundler resolve it.
 
 ## How a release reaches npm
 

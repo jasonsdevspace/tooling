@@ -95,6 +95,91 @@ describe('the presets', () => {
         ]);
     });
 
+    const plain = base();
+    const withTypes = [...base(), ...typed({ tsconfigRootDir: project })];
+    const nested = 'if (a.b) if (a.c) if (a.d) if (a.e) if (a.f) a.g();';
+    const branches = Array.from({ length: 16 }, (_, at) => `    if (a === ${at}) f();\n`).join('');
+    // One sample for each rule or set of rules the README names, breaking that rule alone.
+    it.each<[string, Linter.Config[], string, string, string]>([
+        ["ESLint's recommended set", plain, 'a.js', 'no-undef', 'export const x = missing;\n'],
+        [
+            "typescript-eslint's recommended set",
+            plain,
+            'a.ts',
+            '@typescript-eslint/no-explicit-any',
+            'export const x = (a: any) => a;\n',
+        ],
+        [
+            'a function with too many paths',
+            plain,
+            'a.js',
+            'complexity',
+            `export const run = (a, f) => {\n${branches}};\n`,
+        ],
+        [
+            'blocks nested too deep',
+            plain,
+            'a.js',
+            'max-depth',
+            `export const run = (a) => {\n    ${nested}\n};\n`,
+        ],
+        [
+            'imports out of order',
+            plain,
+            'a.js',
+            'simple-import-sort/imports',
+            "import { b } from 'b';\nimport { a } from 'a';\n\nexport const c = [a, b];\n",
+        ],
+        [
+            'a function written as a declaration',
+            plain,
+            'a.js',
+            'func-style',
+            'export function run() {}\n',
+        ],
+        [
+            'a callback written as a function',
+            plain,
+            'a.js',
+            'prefer-arrow-callback',
+            'export const run = (f) => f(function () {});\n',
+        ],
+        [
+            "typescript-eslint's type-aware set",
+            withTypes,
+            'a.ts',
+            '@typescript-eslint/no-unsafe-assignment',
+            "export const text: string = JSON.parse('1');\n",
+        ],
+        [
+            'a condition that is always true',
+            withTypes,
+            'a.ts',
+            '@typescript-eslint/no-unnecessary-condition',
+            'export const pick = (a: string[]) => (a ? 1 : 2);\n',
+        ],
+    ])('hold code to %s', async (_name, config, file, ruleId, text) => {
+        expect(await fired(config, file, text)).toEqual([{ ruleId, severity: 2 }]);
+    });
+
+    it('leave out the builds, the coverage reports and the paths given, and nothing beside them', async () => {
+        const eslint = new ESLint({
+            cwd: project,
+            overrideConfigFile: true,
+            overrideConfig: base({ ignores: ['made'] }),
+        });
+        const left = [];
+        for (const path of [
+            'dist/a.js',
+            'packages/a/dist/a.js',
+            'coverage/a.js',
+            'made/a.js',
+            'src/a.js',
+        ])
+            if (await eslint.isPathIgnored(join(project, path))) left.push(path);
+        expect(left).toEqual(['dist/a.js', 'packages/a/dist/a.js', 'coverage/a.js', 'made/a.js']);
+    });
+
     it('fail two imports of one module, and pass a type import kept apart', async () => {
         const twice = "import { a } from 'x';\nimport { b } from 'x';\n\nexport { a, b };\n";
         expect(await fired(base(), 'twice.ts', twice)).toContainEqual({

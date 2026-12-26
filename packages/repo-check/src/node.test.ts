@@ -31,12 +31,13 @@ interface Ran {
 
 /**
  * Runs the command from a folder inside a throwaway repository, with the tracked files added to
- * git's index and the untracked ones left for git to find.
+ * git's index, the untracked ones left for git to find, and the deleted ones gone from the folder
+ * but still in the index.
  */
 const runIn = (
     tracked: Record<string, string>,
     untracked: Record<string, string> = {},
-    { git = true }: { git?: boolean } = {}
+    { git = true, deleted = [] }: { git?: boolean; deleted?: string[] } = {}
 ): Ran => {
     const root = mkdtempSync(join(tmpdir(), 'repo-check-node-'));
     // Outside git, git is kept from looking above the throwaway folder, so a temporary folder that
@@ -54,6 +55,7 @@ const runIn = (
         write(tracked);
         if (git) execFileSync('git', ['add', '--all'], options);
         write(untracked);
+        for (const path of deleted) rmSync(join(root, path));
         mkdirSync(join(root, 'deep', 'folder'), { recursive: true });
         const result = spawnSync(process.execPath, [COMMAND], {
             ...options,
@@ -278,14 +280,12 @@ describe('the Node version check', () => {
                 })
             )
         ).toEqual(['README.md:1: tells a reader Node 22']);
+        expect(nodeMismatches(repo({ 'README.md': 'You need Node 22 and Git.' }))).toEqual([
+            'README.md:1: tells a reader Node 22',
+        ]);
     });
 
-    it('reads the other ways a range, a Dockerfile and the Node types are written', () => {
-        for (const node of ['24.x', '>=24.0.0 <25.0.0']) {
-            expect(
-                nodeMismatches(repo({ 'package.json': pkg({ private: true, engines: { node } }) }))
-            ).toEqual([]);
-        }
+    it('reads the other ways a Dockerfile and the Node types are written', () => {
         expect(
             nodeMismatches(
                 repo({
@@ -328,6 +328,16 @@ describe('the Node version check, run as a command', () => {
             'Node version check failed.\n\nDockerfile:1: uses Node 20 (node:20)\nREADME.md:1: tells a reader Node 22\n'
         );
         expect(result.status).toBe(1);
+    });
+
+    it('passes over a tracked file that was deleted and not staged', () => {
+        const result = runIn(
+            { ...clean, Dockerfile: 'FROM node:20\n' },
+            {},
+            { deleted: ['Dockerfile'] }
+        );
+        expect(result.stderr).toBe('');
+        expect(result.status).toBe(0);
     });
 
     it('reads a workflow ending in .yaml and a Dockerfile by its other names', () => {

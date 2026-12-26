@@ -114,6 +114,26 @@ describe('the prose check', () => {
         ]);
     });
 
+    it('reads a doc comment again from the tag after its example', () => {
+        const doc =
+            '/**\n * @example\n * const total = sum(rows);\n *\n * @param rows the rows; then more\n */\n';
+        expect(rules('a.ts', doc)).toEqual(['a.ts:5  semicolon in prose']);
+    });
+
+    it('finds an em dash in code as well as in a comment', () => {
+        expect(rules('a.ts', `const a = '${DASH}';\n`)).toEqual(['a.ts:1  em dash']);
+    });
+
+    it('leaves a comment after code on the same line alone', () => {
+        expect(rules('a.ts', 'const a = 1; // One clause; then another.\n')).toEqual([]);
+    });
+
+    it('prints the line beneath each problem', () => {
+        expect(proseProblems('a.ts', 'const a = 1;\n// One clause; then another.\n')).toEqual([
+            'a.ts:2  semicolon in prose\n    One clause; then another.',
+        ]);
+    });
+
     it('reads a doc comment parameter in brackets and a Markdown reference as what they are, not placeholders', () => {
         expect(
             rules(
@@ -265,6 +285,14 @@ describe('the prose check', () => {
 });
 
 describe('the words the prose check refuses', () => {
+    // The words the README names, so none it promises can go unseen.
+    it.each(['leverage', 'utilize', 'seamless', 'pivotal', 'crucial', 'delve', 'testament to'])(
+        'refuses the inflated word %j',
+        (word) => {
+            expect(rules('a.md', `The ${word} part.\n`)).toEqual(['a.md:1  inflated word']);
+        }
+    );
+
     it.each([
         'TODO',
         'FIXME',
@@ -400,9 +428,9 @@ describe('what the prose check reads', () => {
 });
 
 describe('the prose check, given a pull request body or an issue', () => {
-    it('reads text given a path that says it is Markdown, as a body is', () => {
-        expect(rules('body.md', 'One clause; then another.\n')).toEqual([
-            'body.md:1  semicolon in prose',
+    it('names each problem by the label given, in place of the path', () => {
+        expect(proseProblems('body.md', 'One clause; then another.\n', 'the body')).toEqual([
+            'the body:1  semicolon in prose\n    One clause; then another.',
         ]);
     });
 

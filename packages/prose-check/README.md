@@ -131,10 +131,9 @@ since a check that reads one line at a time would get them wrong.
   to the next tag.
 - **Workflows, scripts and queries**: each line that starts with `#` in `.yml`, `.yaml` and `.sh`
   files and Dockerfiles, and with `--` in `.sql` files.
-- **Markdown**, in `.md` files: the text, leaving out fenced blocks, blocks indented four spaces
-  outside a list, inline code and character
-  references such as `&amp;` and `&#169;`. A reference such as `[link]` whose label the file defines
-  is read as a link.
+- **Markdown**, in `.md` files: the text, leaving out blocks fenced with backticks, blocks indented
+  four spaces outside a list, code in single backticks and character references such as `&amp;` and
+  `&#169;`. A reference such as `[link]` whose label the file defines is read as a link.
 - **Pages**, in `.html` files: the text a visitor reads, the comments, the `alt`, `title`,
   `aria-label`, `aria-description` and `placeholder` attributes, and the content of the
   `description`, `og:description`, `og:title` and `twitter:description` meta tags. Scripts and

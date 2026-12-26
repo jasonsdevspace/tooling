@@ -5,6 +5,24 @@ version can fail a build that passed before, with a new rule or a rule that matc
 patch never does, as the package's README says. Each version has a release on GitHub with its entry
 as the notes.
 
+## 0.4.0
+
+A failed check says why on the run's page in GitHub Actions, and a check that could not run exits 2,
+in a minor version, since a function is gone.
+
+- **Command.** In GitHub Actions, `check-prose` marks its first problem, or why it could not run, as
+  an error, and text it quotes from a file starts no command of its own there. It exits 2 rather
+  than 1 when it could not run: given an argument, outside git, with a `package.json` that is not
+  valid JSON or with a skipped path that matches no file.
+- **Function.** Breaking: `storedMessage` is gone, since no command used it. `textToCheck` gives the
+  lines a message is checked by.
+- **Docs.** The README says which code in Markdown is left out: a block fenced with backticks and
+  code in single backticks. A block fenced with tildes is read as prose, as it always was.
+- **Tests.** Each reason is held as one error that a file's text cannot break out of. A sample holds
+  each promise the README makes about an em dash in code, the line printed beneath a problem, a doc
+  comment after its example, a comment after code, the label and each inflated word it names. A
+  tracked file that was deleted and not staged is passed over.
+
 ## 0.3.1
 
 The README opens with a shorter summary and shows its setup before its rules, in a patch, since

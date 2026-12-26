@@ -121,8 +121,14 @@ describe('the workflows', () => {
     it('publish the package the tag names, from its own artifact and its own checksum', () => {
         const publish = releaseJob('publish');
         expect(publish).toMatch(/name: \$\{\{ needs\.agree\.outputs\.package \}\}-package\s*$/m);
-        expect(publish).toMatch(
-            /^ {12}SHA256: \$\{\{ needs\.agree\.outputs\.package == 'prose-check' && needs\.checks\.outputs\.prose-check-sha256 \|\| needs\.agree\.outputs\.package == 'repo-check' && needs\.checks\.outputs\.repo-check-sha256 \|\| needs\.agree\.outputs\.package == 'config' && needs\.checks\.outputs\.config-sha256 \|\| '' \}\}$/m
+        // One branch for each package, in any order, and nothing for a tag that names none.
+        const sum = /^ {12}SHA256: \$\{\{ (.*) \}\}$/m.exec(publish)?.[1]?.split(' || ') ?? [];
+        expect(sum.at(-1)).toBe("''");
+        expect(sum.slice(0, -1).sort()).toEqual(
+            PACKAGES.map(
+                (name) =>
+                    `needs.agree.outputs.package == '${name}' && needs.checks.outputs.${name}-sha256`
+            ).sort()
         );
         expect(publish).toMatch(
             /"\$RUNNER_TEMP\/package\/jasonsdevspace-\$PACKAGE-\$VERSION\.tgz"/
@@ -196,15 +202,85 @@ describe('the workflows', () => {
         }
     });
 
-    it("hand the release each package's checksum from that package's own oldest Node job", () => {
+    const ciJob = (id: string) => {
+        const body = jobsOf(workflows.get('.github/workflows/ci.yml') ?? '').find(
+            (job) => job.id === id
+        )?.body;
+        expect(body, id).toBeDefined();
+        return body ?? '';
+    };
+
+    it("hand the release each package's checksum only once its own oldest Node job passed", () => {
         const ci = workflows.get('.github/workflows/ci.yml') ?? '';
-        for (const name of PACKAGES)
-            expect(ci, name).toMatch(
-                new RegExp(
-                    `^ {12}${name}-sha256:\\n(?: {16}.*\\n)*? {16}value: \\$\\{\\{ jobs\\.${name}-floor\\.outputs\\.sha256 \\}\\}\\s*$`,
-                    'm'
-                )
+        for (const name of PACKAGES) {
+            const value = `value: \${{ jobs.${name}-floor.result == 'success' && jobs.pack.outputs.${name}-sha256 || '' }}\n`;
+            const output = ci.split(`\n            ${name}-sha256:\n`)[1]?.split(/^ {0,12}\S/m)[0];
+            expect(output ?? '', name).toContain(value);
+            expect(ciJob('pack'), name).toContain(
+                `\n            ${name}-sha256: \${{ steps.pack.outputs.${name}-sha256 }}\n`
             );
+        }
+        // Publishing waits for all of CI, with no condition that could let it go on without it.
+        expect(releaseJob('publish')).toMatch(/^ {8}needs: \[agree, checks\]$/m);
+        expect(releaseJob('publish')).not.toMatch(/^ {8}if:/m);
+    });
+
+    it("pack every package in a job that runs no dependency's code", () => {
+        const body = ciJob('pack');
+        const uses = [...body.matchAll(/\buses: ([^@\s]+)/g)].map(([, action]) => action);
+        expect([...new Set(uses)]).toEqual([
+            'actions/checkout',
+            'actions/setup-node',
+            'actions/upload-artifact',
+        ]);
+        const runs = [...body.matchAll(/^\s+(?:- )?run:(.*)$/gm)].map(([, run]) => run?.trim());
+        expect(runs).toEqual(['scripts/pack-packages.sh']);
+        expect(body).not.toMatch(/\bcache:/);
+        // The script runs in the job too, so it may name npm once, to pack, and nothing else that
+        // installs a dependency or runs one.
+        const script = [
+            ...repositoryFiles(
+                import.meta.url,
+                (path) => path === 'scripts/pack-packages.sh'
+            ).values(),
+        ]
+            .join('')
+            .replace(/^\s*#.*$/gm, '');
+        expect(script).toContain('npm pack --ignore-scripts --workspace ');
+        expect(script.match(/\b(?:npm|npx|node|node_modules|yarn|pnpm|corepack)\b/g)).toEqual([
+            'npm',
+        ]);
+    });
+
+    it('fail each oldest Node job where packing failed, and check its tarball before any install', () => {
+        for (const name of PACKAGES) {
+            const body = ciJob(`${name}-floor`);
+            // A skipped job counts as a passed check, so these run after a failed packing job.
+            expect(body, name).toMatch(/^ {8}needs: pack$/m);
+            expect(body, name).toMatch(/^ {8}if: \$\{\{ always\(\) \}\}$/m);
+            const steps = stepsOf(body);
+            const check = steps.findIndex(({ text }) =>
+                text.includes(`run: scripts/check-packed.sh ${name}\n`)
+            );
+            const before = steps.slice(0, check).map(({ text }) => text);
+            expect(before, name).toEqual([
+                expect.stringContaining('uses: actions/checkout@'),
+                expect.stringContaining(`name: ${name}-package\n`),
+            ]);
+            const text = steps[check]?.text ?? '';
+            expect(text, name).not.toMatch(/^\s+(?:if|continue-on-error):/m);
+            expect(text, name).toContain('PACKED: ${{ needs.pack.result }}\n');
+            expect(text, name).toContain(`SHA256: \${{ needs.pack.outputs.${name}-sha256 }}\n`);
+            // A failed step let through would leave the job passing with nothing proven.
+            expect(body, name).not.toMatch(/continue-on-error/);
+            // The manifest check and the install both read the tarball that was checked.
+            const given = [...body.matchAll(/^\s+TARBALL: (.*)$/gm)].map(([, value]) => value);
+            const checked = '${{ steps.packed.outputs.tarball }}';
+            expect(given, name).toEqual([checked, checked]);
+            expect(body, name).not.toMatch(/\.tgz/);
+            expect(body, name).toMatch(/^\s+run: npx --no-install publint "\$TARBALL"$/m);
+            expect(body, name).toMatch(/--save-dev "\$TARBALL"/);
+        }
     });
 
     it('give the publishing token to no job in CI', () => {

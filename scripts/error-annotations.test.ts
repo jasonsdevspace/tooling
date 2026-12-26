@@ -148,32 +148,23 @@ describe("a failed check's reason, as the runner reads it", () => {
         });
     });
 
-    const packs = [
-        ['prose-check', 'Pack the prose check'],
-        ['repo-check', 'Pack the repo check'],
-        ['config', 'Pack the config'],
-    ] as const;
-
-    it.each(packs)('names a pack of %s that made no tarball', (name, step) => {
-        expect(runStep('ci', `${name}-floor`, step, { before: 'npm() { :; }' })).toEqual({
-            status: 1,
-            commands: ['::error::packing did not make exactly one tarball'],
-        });
-    });
-
-    it.each(packs)('names an oldest Node for %s that cannot be read', (name) => {
-        expect(
-            runStep('ci', `${name}-floor`, 'Find the oldest supported Node', {
-                files: {
-                    [`packages/${name}/package.json`]: '{"engines":{"node":"22 || 24"}}',
-                    'scripts/floor.mjs': read('scripts/floor.mjs'),
-                },
-            })
-        ).toEqual({
-            status: 1,
-            commands: ['::error::engines.node is not a range the oldest Node check can read'],
-        });
-    });
+    it.each(['prose-check', 'repo-check', 'config'])(
+        'names an oldest Node for %s that cannot be read',
+        (name) => {
+            expect(
+                runStep('ci', `${name}-floor`, 'Find the oldest supported Node', {
+                    files: {
+                        [`packages/${name}/package.json`]: '{"engines":{"node":"22 || 24"}}',
+                        'scripts/floor.mjs': read('scripts/floor.mjs'),
+                        'scripts/print-floor.mjs': read('scripts/print-floor.mjs'),
+                    },
+                })
+            ).toEqual({
+                status: 1,
+                commands: ['::error::engines.node is not a range the oldest Node check can read'],
+            });
+        }
+    );
 
     /** Runs this repository's own check of a pull request, on its own command. */
     const message = (TITLE: string, BODY: string, before = '', AUTHOR = 'someone') =>

@@ -82,13 +82,14 @@ Then the maintainer:
 
 That is the plan. Only in an emergency, such as `npm trust` refusing a name whose only version is
 the staged bootstrap, is the first version staged by hand instead, from the tarball CI proved for
-the merge commit. The maintainer downloads it from that commit's push run with
-`gh run download RUN --name PACKAGE-package --dir DIR`, compares `shasum -a 256` of the tarball
-with the checksum in the oldest Node job's Packed summary, stages it with
-`npm stage publish TARBALL --access public`, promotes it, and tags that same commit with
+the merge commit. The maintainer checks that the package's oldest Node job passed in that commit's
+push run, since the tarball is uploaded before that job runs, and downloads it from the run with
+`gh run download RUN --name PACKAGE-package --dir DIR`. They compare `shasum -a 256` of the tarball
+with the checksum in the Packed summary of "Pack the packages", stage it with
+`npm stage publish TARBALL --access public`, promote it, and tag that same commit with
 `git tag PACKAGE-v0.1.0 SHA` before pushing the tag. The release workflow then finds the version on
-npm, stages nothing and creates the GitHub release, and the trusted publisher is registered with
-the next version's tag.
+npm, stages nothing and creates the GitHub release, and the trusted publisher is registered with the
+next version's tag.
 
 Once for each package, not for each release, its trusted publisher is registered on npm for the
 first tag that publishes through this repository's `release.yml`, with the workflow `release.yml`
@@ -118,10 +119,13 @@ Where the job that stages the version fails after the version was staged, repeat
 staged version. The maintainer finds the stage id in that run's log, in the line that ends "(staged
 with id ID)". Where the run stopped before npm answered, `npm stage list @jasonsdevspace/PACKAGE`
 gives the id, and since that version may have been staged from other code, `npm stage download ID`
-fetches its tarball, whose `shasum -a 256` has to match the checksum in the oldest Node job's Packed
-summary. The maintainer promotes that version on npm, and only then uses "Re-run failed jobs",
+fetches its tarball, whose `shasum -a 256` has to match the checksum in the Packed summary of "Pack
+the packages". The maintainer promotes that version on npm, and only then uses "Re-run failed jobs",
 within the seven days the packed package is kept. The job finds the version on npm, stages nothing
 and passes, and the GitHub release is made.
+
+A package's oldest Node job reads the packed package too, so one repeated with "Re-run failed jobs"
+after those seven days fails as it downloads it, and "Re-run all jobs" packs it again.
 
 ### The shared message check
 

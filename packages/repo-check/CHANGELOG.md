@@ -4,6 +4,18 @@ What changed in each version of `@jasonsdevspace/repo-check`, newest first. Unti
 version can fail a build that passed before, with a rule that asks more, and a patch never does, as
 the package's README says. Each version has a release on GitHub with its entry as the notes.
 
+## 0.8.0
+
+A failed check says why on the run's page in GitHub Actions, and `check-node` refuses an argument,
+in a minor version, since a script that passed it one now fails.
+
+- **Command.** In GitHub Actions, `check-installs` and `check-node` each mark their first problem,
+  or why they could not run, as an error, and text they quote from a file starts no command of its
+  own there. Breaking: `check-node` given an argument exits 2 rather than ignoring it.
+- **Tests.** Each reason is held as one error, and an argument to `check-node` is refused. A root
+  README that writes `Node` rather than `Node.js` is held to the major, and `check-node` passes over
+  a tracked file that was deleted and not staged.
+
 ## 0.7.1
 
 The README opens with a shorter summary and shows its setup before its rules, in a patch, since

@@ -4,9 +4,14 @@
 [![checks](https://img.shields.io/github/actions/workflow/status/jasonsdevspace/tooling/ci.yml?branch=main&label=checks)](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/npm/l/@jasonsdevspace/prose-check)](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/LICENSE)
 
-Fails a build on prose that should never reach a reader, such as an em dash, a semicolon joining
-clauses, a `TODO`, an issue number in a comment or a British spelling. It reads comments, Markdown
-and page text, and leaves code alone, so a semicolon ending a statement passes.
+Catches what gets left behind in your comments, docs and page text, such as a `TODO`, a `[Name]`
+still to fill in or an issue number in a comment. It fails the build and names the file, the line
+and the rule, so you fix it before a reader finds it.
+
+It also flags words that say little and holds the writing to my own house style, so a review spends
+less time on wording. You can skip files but not single rules, so read
+[What it checks](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#what-it-checks)
+before you add it.
 
 [Changelog](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/CHANGELOG.md) ·
 [Source](https://github.com/jasonsdevspace/tooling/tree/main/packages/prose-check)
@@ -64,11 +69,11 @@ check, so the list never outlives what it was written for.
 ```text
 Prose check failed with 3 problem(s):
 
-README.md:3  semicolon in prose
-    The colour is grey; it works.
-README.md:3  British spelling
-    The colour is grey; it works.
-src/save.js:1  issue reference
+README.md:3  leftover placeholder
+    Built by [Your Name] for the web.
+src/save.js:1  process artifact
+    TODO: handle a failed save.
+src/save.js:2  issue reference
     Fixes issue #12 by saving first.
 ```
 
@@ -86,10 +91,8 @@ also marked as an error, so the run's page says why the step failed.
 
 ## What it checks
 
-- **An em dash**, U+2014, anywhere in a file it reads, code included.
-- **A semicolon joining clauses**, one that follows a word, as in `It saves; then it closes.`, or
-  one that follows a digit, a closing bracket or a quote with more on the line after it, as in
-  `Fixed in version 12; see the notes.`
+### Something left behind
+
 - **A process artifact**, a word that tells a reader something was missing or unsure when it was
   written: `TODO`, `FIXME`, `XXX`, `HACK` and `TBD` as whole words, and `coming soon`,
   `not implemented`, `waiting on`, `to be decided`, `to be determined`, and `for now` followed by
@@ -97,25 +100,35 @@ also marked as an error, so the run's page says why the step failed.
 - **An issue or pull request number** in a comment or a page, as in `// See issue #12`, `PR 7`,
   `(#12)` or `GH-12`, since the number means nothing once the tracker moves on. Markdown is left
   out, so a pull request's body can say `Closes #12`.
-- **A British spelling** from a list of the words code and docs use, such as `behaviour`, `colour`,
-  `organise`, `cancelled`, `catalogue`, `centre`, `licence` and `whilst`, and `grey` in any of its
-  forms. A name such as `Earl Grey Tea` passes.
-- **An en dash used as a dash**, spaced between words, as in `It reads comments – not code.` One
-  between numbers in a range, as in `4–6`, passes.
-- **A trailing -ing clause**, one tacked on after a comma that restates what the sentence showed, as
-  in `It sits in front of the API, ensuring reads stay fast.` Only verbs that rarely lead a real
-  result are listed, so `, leaving a stepper short` passes.
+- **A leftover placeholder**, such as `[Name]`, `[insert link]`, `2026-XX-XX` or `lorem ipsum`. A
+  Markdown link and an index into code, such as `env[name]`, pass.
+
+### Words that say little
+
 - **An inflated word**, such as `leverage`, `utilize`, `seamless`, `pivotal`, `crucial`, `delve` or
   `testament to`. A word with a technical meaning in code or docs, such as `highlight`, `harness` or
   `dynamic`, is left out.
+- **A trailing -ing clause**, one tacked on after a comma that restates what the sentence showed, as
+  in `It sits in front of the API, ensuring reads stay fast.` Only verbs that rarely lead a real
+  result are listed, so `, leaving a stepper short` passes.
 - **An empty opener**, one that only announces, such as `Additionally,`, `Moreover,` or
   `It's worth noting`.
 - **A canned closer**, a stock line such as `I hope this helps` or `In summary`, or a sentence
   opening with `Overall,`.
 - **A wordy phrase**, `in order to`, where `to` says the same.
 - **An intensifier**, `extremely` or `incredibly`.
-- **A leftover placeholder**, such as `[Name]`, `[insert link]`, `2026-XX-XX` or `lorem ipsum`. A
-  Markdown link and an index into code, such as `env[name]`, pass.
+
+### House style
+
+- **A semicolon joining clauses**, one that follows a word, as in `It saves; then it closes.`, or
+  one that follows a digit, a closing bracket or a quote with more on the line after it, as in
+  `Fixed in version 12; see the notes.`
+- **An em dash**, U+2014, anywhere in a file it reads, code included.
+- **An en dash used as a dash**, spaced between words, as in `It reads comments – not code.` One
+  between numbers in a range, as in `4–6`, passes.
+- **A British spelling** from a list of the words code and docs use, such as `behaviour`, `colour`,
+  `organise`, `cancelled`, `catalogue`, `centre`, `licence` and `whilst`, and `grey` in any of its
+  forms. A name such as `Earl Grey Tea` passes.
 - **An emoji** in prose, such as `🚀`. A symbol that is text, such as `✓`, `→` or `©`, passes.
 
 The whole list of words and patterns is in
@@ -127,7 +140,8 @@ since a check that reads one line at a time would get them wrong.
 ## What it reads
 
 - **Code**, in `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx` and `.jsx` files: each line that starts with
-  `//`, `/*` or `*`, up to where the comment closes. A comment after code on the same line is not
+  `//`, `/*` or `*`, up to where the comment closes. The code itself is left alone, an em dash
+  aside, so a semicolon ending a statement passes. A comment after code on the same line is not
   read, and neither is code quoted in backticks or a doc comment's example, from its `@example` tag
   to the next tag.
 - **Workflows, scripts and queries**: each line that starts with `#` in `.yml`, `.yaml` and `.sh`
@@ -175,7 +189,7 @@ names each rule broken once, at the first line that breaks it, counting lines as
 them:
 
 ```text
-The commit message breaks the British spelling rule on line 3. Describe the change in plain sentences.
+The commit message breaks the process artifact rule on line 3. Describe the change in plain sentences.
 ```
 
 Git's comment lines start with the character the repository sets in `core.commentChar` or

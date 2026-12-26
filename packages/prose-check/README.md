@@ -4,12 +4,14 @@
 [![checks](https://img.shields.io/github/actions/workflow/status/jasonsdevspace/tooling/ci.yml?branch=main&label=checks)](https://github.com/jasonsdevspace/tooling/actions/workflows/ci.yml)
 [![MIT license](https://img.shields.io/npm/l/@jasonsdevspace/prose-check)](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/LICENSE)
 
-Catches what was never meant to ship in your comments, docs and page text, such as a leftover
-`TODO`, a `[Name]` still to fill in or an issue number in a comment. It fails the build and names
-the file, the line and the rule, so you fix it before a reader finds it.
+Catches what gets left behind in your comments, docs and page text, such as a `TODO`, a `[Name]`
+still to fill in or an issue number in a comment. It fails the build and names the file, the line
+and the rule, so you fix it before a reader finds it.
 
-It also holds the writing to one house style, so a review can be about the work. Every rule is under
-[What it checks](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#what-it-checks).
+It also flags words that say little and holds the writing to my own house style, so a review spends
+less time on wording. You can skip files but not single rules, so read
+[What it checks](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/README.md#what-it-checks)
+before you add it.
 
 [Changelog](https://github.com/jasonsdevspace/tooling/blob/main/packages/prose-check/CHANGELOG.md) ·
 [Source](https://github.com/jasonsdevspace/tooling/tree/main/packages/prose-check)
@@ -138,7 +140,8 @@ since a check that reads one line at a time would get them wrong.
 ## What it reads
 
 - **Code**, in `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx` and `.jsx` files: each line that starts with
-  `//`, `/*` or `*`, up to where the comment closes. A comment after code on the same line is not
+  `//`, `/*` or `*`, up to where the comment closes. The code itself is left alone, an em dash
+  aside, so a semicolon ending a statement passes. A comment after code on the same line is not
   read, and neither is code quoted in backticks or a doc comment's example, from its `@example` tag
   to the next tag.
 - **Workflows, scripts and queries**: each line that starts with `#` in `.yml`, `.yaml` and `.sh`

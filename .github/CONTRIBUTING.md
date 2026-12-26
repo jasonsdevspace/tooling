@@ -116,8 +116,10 @@ which keeps the staging and runs only what failed.
 
 Where the job that stages the version fails after the version was staged, repeating it stops at the
 staged version. The maintainer finds the stage id in that run's log, in the line that ends "(staged
-with id ID)", or, where the run stopped before npm answered, with `npm stage list
-@jasonsdevspace/PACKAGE`. They promote that version on npm, and only then use "Re-run failed jobs",
+with id ID)". Where the run stopped before npm answered, `npm stage list @jasonsdevspace/PACKAGE`
+gives the id, and since that version may have been staged from other code, `npm stage download ID`
+fetches its tarball, whose `shasum -a 256` has to match the checksum in the oldest Node job's Packed
+summary. The maintainer promotes that version on npm, and only then uses "Re-run failed jobs",
 within the seven days the packed package is kept. The job finds the version on npm, stages nothing
 and passes, and the GitHub release is made.
 

@@ -5,6 +5,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { runStep } from './run-step';
+
 /*
  * The release script, run against a stand-in for gh that keeps what it was
  * asked to create: the title it was given, and the notes, which are the
@@ -292,5 +294,37 @@ describe('the lines a release joins, as GitHub reads Markdown', () => {
         ],
     ])('%s', (_name, entry, notes) => {
         expect(unwrapped(entry)).toEqual(notes);
+    });
+});
+
+describe("the release workflow's step that makes it", () => {
+    it.each([
+        ['1.2.3', 'false', ''],
+        ['1.2.3-rc.0', 'true', ' --prerelease'],
+    ])('makes %s with prerelease %s, and never passes --latest', (version, prerelease, flags) => {
+        // The step's own script and the release script it calls, with only gh standing in, to say
+        // what it was asked for.
+        const gh = `#!/bin/sh\n[ "$2" = view ] && exit 1\necho "::notice::$*"\n`;
+        expect(
+            runStep('release', 'release', 'Create the GitHub release', {
+                files: {
+                    'bin/gh': gh,
+                    'packages/config/package.json': '{"name":"@jasonsdevspace/config"}',
+                    'packages/config/CHANGELOG.md': `# Changelog\n\n## ${version}\n\nA change.\n`,
+                },
+                env: {
+                    PACKAGE: 'config',
+                    VERSION: version,
+                    PRERELEASE: prerelease,
+                    TAG: `config-v${version}`,
+                },
+                before: `chmod +x bin/gh; PATH="$PWD/bin:$PATH"; scripts/github-release.sh() { bash "${SCRIPT}" "$@"; }`,
+            })
+        ).toEqual({
+            status: 0,
+            commands: [
+                `::notice::release create config-v${version} --title config ${version} --notes-file notes.md${flags}`,
+            ],
+        });
     });
 });

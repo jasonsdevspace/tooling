@@ -5,6 +5,18 @@ version can fail a build that passed before, with a new rule or a rule that matc
 patch never does, as the package's README says. Each version has a release on GitHub with its entry
 as the notes.
 
+## 0.4.1
+
+The README and the package's description open on what the check catches for a developer, in a patch,
+since no rule or command changes.
+
+- **Docs.** The README and the package's `description` open on what gets left behind, such as a
+  `TODO`, a placeholder or an issue number in a comment. The README says before the setup that a
+  repository can skip files but not single rules. The first example of a failure shows a
+  placeholder, a `TODO` and an issue number, and the commit message example shows a process
+  artifact. What it checks lists the same rules in three groups: something left behind, words that
+  say little, and house style. What it reads says that code itself is left alone, an em dash aside.
+
 ## 0.4.0
 
 A failed check says why on the run's page in GitHub Actions, and a check that could not run exits 2,

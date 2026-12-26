@@ -1,6 +1,6 @@
 {
     "name": "@jasonsdevspace/prose-check",
-    "version": "0.4.0",
+    "version": "0.4.1",
     "description": "Catches what gets left behind in comments, docs and page text, such as a TODO, an unfilled placeholder or an issue number in a comment, and holds the writing to one house style. A problem fails the build.",
     "keywords": [
         "prose",

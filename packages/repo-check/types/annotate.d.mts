@@ -4,7 +4,8 @@
  *
  * It names the first problem and says how many more the log holds, since GitHub shows only a few
  * errors for one step. A line end is written as GitHub reads one inside a message, so a file's name
- * or text stays in this error and starts no command of its own.
+ * or text stays in this error and starts no command of its own. A command calls this before it lists
+ * the problems, since a line quoted there could tell GitHub to stop reading commands.
  *
  * @param {string} said what stopped, such as `Install check failed`
  * @param {readonly string[]} problems

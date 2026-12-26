@@ -413,11 +413,11 @@ describe('the Node version check, run as a command', () => {
 
     it('marks its reason as an error in GitHub Actions', () => {
         const files = { ...clean, Dockerfile: 'FROM node:20\n' };
-        expect(runIn(files, {}, { actions: true }).stdout).toBe(
-            '::error::Node version check failed: Dockerfile:1: uses Node 20 (node:20)\n'
+        expect(runIn(files, {}, { actions: true }).stderr.split('\n')[0]).toBe(
+            '::error::Node version check failed: Dockerfile:1: uses Node 20 (node:20)'
         );
-        expect(runIn(clean, {}, { actions: true, git: false }).stdout).toMatch(
-            /^::error::check-node could not run: .*not inside a git repository\n$/
+        expect(runIn(clean, {}, { actions: true, git: false }).stderr).toMatch(
+            /^::error::check-node could not run: .*not inside a git repository$/m
         );
     });
 });

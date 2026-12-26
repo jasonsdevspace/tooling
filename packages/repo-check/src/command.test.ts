@@ -93,11 +93,11 @@ describe('check-installs', () => {
     });
 
     it('marks its reason as an error in GitHub Actions', () => {
-        expect(runIn({ '.npmrc': null }, { actions: true }).stdout).toMatch(
-            /^::error::Install check failed: \.npmrc {2}is missing[^\n]*\n$/
+        expect(runIn({ '.npmrc': null }, { actions: true }).stderr).toMatch(
+            /^::error::Install check failed: \.npmrc {2}is missing[^\n]*\n/
         );
-        expect(runIn({}, { actions: true, args: ['.'] }).stdout).toMatch(
-            /^::error::check-installs could not run: check-installs takes no arguments[^\n]*\n$/
+        expect(runIn({}, { actions: true, args: ['.'] }).stderr).toMatch(
+            /^::error::check-installs could not run: check-installs takes no arguments/m
         );
     });
 

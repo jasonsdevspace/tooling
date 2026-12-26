@@ -29,8 +29,8 @@ try {
 }
 const problems = nodeMismatches(files);
 if (problems.length > 0) {
-    console.error(`Node version check failed.\n\n${problems.join('\n')}`);
     annotate('Node version check failed', problems);
+    console.error(`Node version check failed.\n\n${problems.join('\n')}`);
     process.exit(1);
 }
 console.log(`Node version check passed. Everything names Node ${files.get('.nvmrc')?.trim()}.`);

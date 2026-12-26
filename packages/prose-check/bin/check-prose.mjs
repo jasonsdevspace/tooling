@@ -27,9 +27,9 @@ try {
     process.exit(2);
 }
 if (failures.length > 0) {
+    annotate('Prose check failed', failures);
     console.error(`Prose check failed with ${failures.length} problem(s):\n`);
     console.error(failures.join('\n'));
-    annotate('Prose check failed', failures);
     process.exit(1);
 }
 console.log('Prose check passed. Every file it reads follows every rule.');

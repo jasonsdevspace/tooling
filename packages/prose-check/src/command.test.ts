@@ -191,19 +191,20 @@ describe('the check-prose command', () => {
 
     it('marks the first problem as one error in GitHub Actions, and nothing anywhere else', () => {
         const files = { 'a.md': 'Now 100% done; then ::warning::more.\n', 'b.md': 'One; two.\n' };
-        expect(runIn(files).stdout).toBe('');
-        const { status, stdout } = runIn(files, {}, { actions: true });
+        expect(runIn(files).stderr).not.toContain('::error::');
+        const { status, stderr } = runIn(files, {}, { actions: true });
         expect(status).toBe(1);
-        expect(stdout).toBe(
-            "::error::Prose check failed: a.md:1  semicolon in prose%0A    Now 100%25 done; then ::warning::more.%0A1 more in this step's log\n"
+        // First, so a line quoted in the list below it cannot stop GitHub from reading it.
+        expect(stderr.split('\n')[0]).toBe(
+            "::error::Prose check failed: a.md:1  semicolon in prose%0A    Now 100%25 done; then ::warning::more.%0A1 more in this step's log"
         );
     });
 
     it('marks why it could not run as an error in GitHub Actions', () => {
-        const { status, stdout } = runIn({ 'package.json': '{ not json' }, {}, { actions: true });
+        const { status, stderr } = runIn({ 'package.json': '{ not json' }, {}, { actions: true });
         expect(status).toBe(2);
-        expect(stdout).toBe(
-            '::error::check-prose could not run: package.json at the repository root is not valid JSON\n'
+        expect(stderr).toMatch(
+            /^::error::check-prose could not run: package\.json at the repository root is not valid JSON$/m
         );
     });
 });

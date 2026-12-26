@@ -41,11 +41,11 @@ try {
     process.exit(2);
 }
 if (failures.length > 0) {
+    annotate('Install check failed', failures);
     console.error(
         `Install check failed. Each place below lets npm run install scripts or fetch what it should not:\n`
     );
     console.error(failures.join('\n'));
-    annotate('Install check failed', failures);
     process.exit(1);
 }
 console.log('Install check passed. npm runs no install scripts here.');

@@ -6,9 +6,8 @@
         "noEmit": false,
         "declaration": true,
         "emitDeclarationOnly": true,
-        "stripInternal": true,
         "rootDir": "src",
         "outDir": "types"
     },
-    "include": ["src/*.mjs", "src/type-fest.d.ts"]
+    "include": ["src/*.mjs"]
 }

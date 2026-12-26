@@ -1,6 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
+
+import { published } from './published';
 
 /*
  * npm packs the license in a package's own folder, so each package that is published keeps a copy
@@ -10,22 +12,12 @@ import { describe, expect, it } from 'vitest';
 
 const root = new URL('../', import.meta.url);
 const license = readFileSync(new URL('LICENSE', root), 'utf8');
-const packages = readdirSync(new URL('packages/', root)).filter(
-    (name) =>
-        existsSync(new URL(`packages/${name}/package.json`, root)) &&
-        !(
-            JSON.parse(readFileSync(new URL(`packages/${name}/package.json`, root), 'utf8')) as {
-                private?: boolean;
-            }
-        ).private
-);
-
 describe('the license', () => {
     it('has a package to ship with', () => {
-        expect(packages).toContain('prose-check');
+        expect(published.map(({ name }) => name)).toContain('prose-check');
     });
 
-    for (const name of packages) {
+    for (const { name } of published) {
         it(`ships with ${name} as the repository holds it`, () => {
             expect(readFileSync(new URL(`packages/${name}/LICENSE`, root), 'utf8')).toBe(license);
         });

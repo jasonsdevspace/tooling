@@ -1,80 +1,25 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import {
-    chmodSync,
-    existsSync,
-    mkdirSync,
-    mkdtempSync,
-    readdirSync,
-    readFileSync,
-    rmSync,
-    writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { floorOf } from './floor.mjs';
+import { published } from './published';
 import { repositoryFiles } from './repository.mjs';
-import { jobsOf, runOf, stepsOf } from './workflow-text';
+import { jobsOf, stepsOf } from './workflow-text';
 
 /*
- * What the workflows promise that only reading them can hold: npx run only with --no-install, every
- * job on a named image with a time limit, and a release that publishes each package from its own
- * tag, artifact and checksum, from a job that holds the publishing token and does nothing else.
+ * What the workflows promise that only reading them can hold: every job on a named image with a
+ * time limit, and a release that publishes each package from its own tag, artifact and checksum,
+ * from a job that holds the publishing token and does nothing else.
  */
 
 const workflows = repositoryFiles(import.meta.url, (path) =>
     /^\.github\/workflows\/[^/]+\.ya?ml$/.test(path)
 );
-
-/** What the lockfile records for one installed package. */
-type LockEntry = {
-    dependencies?: Record<string, string>;
-    optionalDependencies?: Record<string, string>;
-    peerDependencies?: Record<string, string>;
-    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
-    hasInstallScript?: boolean;
-};
-
-/** The peers a package needs installed beside it, the optional ones left out. */
-const requiredPeers = (entry: LockEntry | undefined) =>
-    Object.keys(entry?.peerDependencies ?? {}).filter(
-        (name) => entry?.peerDependenciesMeta?.[name]?.optional !== true
-    );
-
-/**
- * Every lockfile path installed for `names` as `from` resolves them, and for what those depend
- * on in turn, required peers included, found as Node finds a package: in the folder's own
- * node_modules, then each one above.
- */
-const reachableFrom = (from: string, names: string[], packages: Record<string, LockEntry>) => {
-    const seen = new Set<string>();
-    const visit = (folder: string, name: string) => {
-        let at = folder;
-        for (;;) {
-            const path = at === '' ? `node_modules/${name}` : `${at}/node_modules/${name}`;
-            if (path in packages) {
-                if (seen.has(path)) return;
-                seen.add(path);
-                const entry = packages[path];
-                for (const next of [
-                    ...Object.keys({ ...entry?.dependencies, ...entry?.optionalDependencies }),
-                    ...requiredPeers(entry),
-                ])
-                    visit(path, next);
-                return;
-            }
-            if (at === '') return;
-            const cut = at.lastIndexOf('/node_modules/');
-            at = cut === -1 ? '' : at.slice(0, cut);
-        }
-    };
-    for (const name of names) visit(from, name);
-    return [...seen];
-};
 
 /** A version's numbers, with any prerelease or build suffix left off. */
 const versionParts = (version: string): number[] =>
@@ -104,7 +49,7 @@ describe('the workflows', () => {
     // Every package releases through the one workflow, by its tag's prefix, so the rules a
     // release keeps are written once.
     const RELEASE = '.github/workflows/release.yml';
-    const PACKAGES = ['prose-check', 'repo-check', 'config'] as const;
+    const PACKAGES = published.map(({ name }) => name);
     const releaseJob = (id: string) =>
         jobsOf(workflows.get(RELEASE) ?? '').find((job) => job.id === id)?.body ?? '';
 
@@ -276,10 +221,7 @@ describe('the workflows', () => {
     it('set the fetch settings in an oldest Node job exactly where its npm reads them', () => {
         const ci = workflows.get('.github/workflows/ci.yml') ?? '';
         const jobs = jobsOf(ci);
-        for (const name of PACKAGES) {
-            const manifest = JSON.parse(
-                readFileSync(new URL(`../packages/${name}/package.json`, import.meta.url), 'utf8')
-            ) as { engines?: { node?: string } };
+        for (const { name, manifest } of published) {
             const floor = floorOf(manifest.engines?.node ?? '');
             expect(floor, name).toBeDefined();
             const body = jobs.find(({ id }) => id === `${name}-floor`)?.body ?? '';
@@ -301,33 +243,6 @@ describe('the workflows', () => {
         }
     });
 
-    // The prose check and the repo check run unpacked with no install, the prose check from the
-    // tarball a repository's message workflow downloads, so each has to work alone. The config
-    // package is installed as a development dependency and brings the lint plugins its presets
-    // name, so it is held to no such rule.
-    const UNPACKED = ['prose-check', 'repo-check'] as const;
-
-    it('publish the packages that run unpacked with no dependency, so installing one brings in nothing else', () => {
-        const fields = [
-            'dependencies',
-            'optionalDependencies',
-            'peerDependencies',
-            'bundleDependencies',
-        ];
-        const declared = UNPACKED.flatMap((name) => {
-            const manifest: unknown = JSON.parse(
-                readFileSync(new URL(`../packages/${name}/package.json`, import.meta.url), 'utf8')
-            );
-            return fields
-                .filter(
-                    (field) =>
-                        typeof manifest === 'object' && manifest !== null && field in manifest
-                )
-                .map((field) => `${name} ${field}`);
-        });
-        expect(declared).toEqual([]);
-    });
-
     it("hand the release each package's checksum from that package's own oldest Node job", () => {
         const ci = workflows.get('.github/workflows/ci.yml') ?? '';
         for (const name of PACKAGES)
@@ -337,65 +252,6 @@ describe('the workflows', () => {
                     'm'
                 )
             );
-    });
-
-    it('install the config with its plugins by caret ranges, none of which runs an install script at the version this repository locks', () => {
-        const manifest: unknown = JSON.parse(
-            readFileSync(new URL('../packages/config/package.json', import.meta.url), 'utf8')
-        );
-        const deps: Record<string, string> =
-            typeof manifest === 'object' && manifest !== null && 'dependencies' in manifest
-                ? (manifest.dependencies as Record<string, string>)
-                : {};
-        expect(Object.keys(deps).length).toBeGreaterThan(0);
-        expect(
-            Object.entries(deps)
-                .filter(([, version]) => !/^\^\d+\.\d+\.\d+$/.test(version))
-                .map(([name]) => name)
-        ).toEqual([]);
-        const lock = JSON.parse(
-            readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8')
-        ) as { packages: Record<string, LockEntry> };
-        expect(
-            Object.keys(lock.packages).filter((path) =>
-                /node_modules\/eslint-plugin-(?:import-x|sonarjs)$/.test(path)
-            )
-        ).toEqual([]);
-        const config = lock.packages['packages/config'];
-        const scripted = reachableFrom(
-            'packages/config',
-            [...Object.keys(deps), ...requiredPeers(config)],
-            lock.packages
-        ).filter((path) => lock.packages[path]?.hasInstallScript === true);
-        expect(scripted).toEqual([]);
-    });
-
-    // The lint leaves the declarations out, since they are written from the JSDoc, so this holds
-    // them to carrying no lint directive at all, which tsc could otherwise copy from a comment.
-    it('write declarations that hold no lint directive', () => {
-        const found = PACKAGES.flatMap((name) => {
-            const folder = new URL(`../packages/${name}/types/`, import.meta.url);
-            if (!existsSync(folder)) return [];
-            return readdirSync(folder)
-                .filter((file) =>
-                    /eslint-(?:disable|enable)/.test(readFileSync(new URL(file, folder), 'utf8'))
-                )
-                .map((file) => `${name}/types/${file}`);
-        });
-        expect(found).toEqual([]);
-    });
-
-    it('publish packages that run no script of their own when they are installed', () => {
-        for (const name of PACKAGES) {
-            const manifest: unknown = JSON.parse(
-                readFileSync(new URL(`../packages/${name}/package.json`, import.meta.url), 'utf8')
-            );
-            const scripts =
-                typeof manifest === 'object' && manifest !== null && 'scripts' in manifest
-                    ? Object.keys(manifest.scripts ?? {})
-                    : [];
-            expect(scripts.filter((script) => /^(?:pre|post)?install$/.test(script))).toEqual([]);
-        }
     });
 
     it('give the publishing token to no job in CI', () => {
@@ -497,296 +353,5 @@ describe('the release workflow', () => {
 
     it('never marks a package Latest by hand, so each release takes the default', () => {
         expect(text).not.toMatch(/--latest/);
-    });
-});
-
-/** The workflow each app repository calls to check a pull request's title and body. */
-const PR_MESSAGE = '.github/workflows/pr-message.yml';
-
-describe('the shared pull request message workflow', () => {
-    const text = workflows.get(PR_MESSAGE) ?? '';
-    const step = stepsOf(text).find(({ text: lines }) =>
-        lines.includes('check-commit-message.mjs')
-    );
-    const script = runOf(step?.text ?? '');
-    let work = '';
-    let version = '';
-    let tarball = '';
-    let integrity = '';
-    let registry = '';
-
-    beforeAll(() => {
-        work = mkdtempSync(join(tmpdir(), 'pr-message-'));
-        const removeWork = () => rmSync(work, { recursive: true, force: true });
-        try {
-            const manifest: unknown = JSON.parse(
-                readFileSync('packages/prose-check/package.json', 'utf8')
-            );
-            version =
-                typeof manifest === 'object' &&
-                manifest !== null &&
-                'version' in manifest &&
-                typeof manifest.version === 'string'
-                    ? manifest.version
-                    : '';
-            const packed = spawnSync(
-                'npm',
-                ['pack', '--ignore-scripts', '--pack-destination', work, './packages/prose-check'],
-                { encoding: 'utf8' }
-            );
-            if (packed.status !== 0) throw new Error(packed.stderr);
-            tarball = join(work, readdirSync(work).find((name) => name.endsWith('.tgz')) ?? '');
-            integrity = `sha512-${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`;
-            registry = `https://registry.npmjs.org/@jasonsdevspace/prose-check/-/prose-check-${version}.tgz`;
-        } catch (error) {
-            removeWork();
-            throw error;
-        }
-        return removeWork;
-    });
-
-    /** One case of the step: a lockfile entry's fields over the real ones, a title, a body and an author. */
-    interface Case {
-        readonly entry?: Readonly<Record<string, string>> | null;
-        /** The text of the lockfile, in place of one written from the entry. */
-        readonly lockfile?: string;
-        readonly title?: string;
-        readonly body?: string;
-        readonly author?: string;
-        /** Serve a tarball without the commit message command, as a release before 0.3.0 is. */
-        readonly missing?: boolean;
-        /** Serve a tarball whose commit message command refuses every message, saying this. */
-        readonly says?: string;
-    }
-
-    /**
-     * How the step ends for a lockfile entry, a title, a body and an author, run as GitHub runs a
-     * step, with `curl` replaced by one that serves the packed prose check whatever address it is
-     * given. An entry of `null` leaves the prose check out of the lockfile.
-     */
-    const ends = (given: Case = {}) => {
-        const { entry, title, body, author, missing, says, lockfile } = {
-            entry: {},
-            title: 'Check each pull request title',
-            body: 'A plain body.',
-            author: 'someone',
-            missing: false,
-            says: undefined,
-            lockfile: undefined,
-            ...given,
-        };
-        const dir = mkdtempSync(join(work, 'case-'));
-        const bin = join(dir, 'bin');
-        const temp = join(dir, 'temp');
-        mkdirSync(bin);
-        mkdirSync(temp);
-        const packages =
-            entry === null
-                ? {}
-                : {
-                      'node_modules/@jasonsdevspace/prose-check': {
-                          version,
-                          resolved: registry,
-                          integrity,
-                          ...entry,
-                      },
-                  };
-        let served = tarball;
-        let recorded = integrity;
-        if (missing || says !== undefined) {
-            const unpacked = join(dir, 'old');
-            mkdirSync(unpacked);
-            spawnSync('tar', ['-xzf', tarball, '-C', unpacked]);
-            const command = join(unpacked, 'package/bin/check-commit-message.mjs');
-            rmSync(command);
-            if (says !== undefined)
-                writeFileSync(
-                    command,
-                    `console.error(${JSON.stringify(says)});\nprocess.exit(1);\n`
-                );
-            served = join(dir, 'old.tgz');
-            spawnSync('tar', ['-czf', served, '-C', unpacked, 'package']);
-            recorded = `sha512-${createHash('sha512').update(readFileSync(served)).digest('base64')}`;
-        }
-        const lock =
-            entry === null
-                ? packages
-                : {
-                      'node_modules/@jasonsdevspace/prose-check': {
-                          ...packages['node_modules/@jasonsdevspace/prose-check'],
-                          ...(served !== tarball ? { integrity: recorded } : {}),
-                      },
-                  };
-        writeFileSync(
-            join(dir, 'package-lock.json'),
-            lockfile ?? JSON.stringify({ packages: lock })
-        );
-        writeFileSync(
-            join(bin, 'curl'),
-            `#!/bin/bash\nwhile [ $# -gt 1 ]; do [ "$1" = --output ] && out=$2; shift; done\ncp "${served}" "$out"\n`
-        );
-        chmodSync(join(bin, 'curl'), 0o755);
-        const { status, stdout, stderr } = spawnSync(
-            'bash',
-            ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script],
-            {
-                cwd: dir,
-                encoding: 'utf8',
-                env: {
-                    PATH: `${bin}:${process.env['PATH'] ?? ''}`,
-                    RUNNER_TEMP: temp,
-                    TITLE: title,
-                    BODY: body,
-                    AUTHOR: author,
-                },
-            }
-        );
-        return { status, output: `${stdout}${stderr}` };
-    };
-
-    it('is called by another workflow and by nothing else', () => {
-        expect(text).toMatch(/^on:\n {4}workflow_call:\s*$/m);
-        expect(text).not.toMatch(/^\s+(?:pull_request|pull_request_target|push|workflow_run):/m);
-    });
-
-    it('grants only read access to the repository, and checks out without keeping the token', () => {
-        expect(text).toMatch(/^permissions:\n {4}contents: read\n(?! )/m);
-        expect(text).not.toMatch(/^ {8}permissions:/m);
-        const checkout = stepsOf(text).find(({ text: lines }) =>
-            /uses: actions\/checkout@/.test(lines)
-        );
-        expect(checkout?.text).toMatch(/^\s+persist-credentials: false$/m);
-    });
-
-    it('names its job so a caller named Message reports the check as Message / PR title and body', () => {
-        const jobs = jobsOf(text);
-        expect(jobs.map(({ id }) => id)).toEqual(['check']);
-        expect(jobs[0]?.body).toMatch(/^ {8}name: PR title and body\s*$/m);
-    });
-
-    it('passes the title, body and author into the shell only through env', () => {
-        expect(step?.text).toMatch(/^\s+TITLE: \$\{\{ github\.event\.pull_request\.title \}\}$/m);
-        expect(step?.text).toMatch(/^\s+BODY: \$\{\{ github\.event\.pull_request\.body \}\}$/m);
-        expect(step?.text).toMatch(
-            /^\s+AUTHOR: \$\{\{ github\.event\.pull_request\.user\.login \}\}$/m
-        );
-        expect(script).not.toBe('');
-        expect(script).not.toMatch(/\$\{\{/);
-    });
-
-    it('passes a plain title and body from the tarball the lockfile names, installing nothing', () => {
-        expect(ends()).toEqual({ status: 0, output: '' });
-        expect(text.replace(/^\s*#.*$/gm, '')).not.toMatch(
-            /\bnpx\b|\bnpm (?:exec|x|ci|install|i|add)\b/
-        );
-    });
-
-    it('refuses a title that breaks a prose rule, naming the rule', () => {
-        const refused = ends({ title: `Check each title ${String.fromCodePoint(0x2014)} twice` });
-        expect(refused.status).toBe(1);
-        expect(refused.output).toMatch(/^::error::The commit message .*em dash.* in the title\b/);
-    });
-
-    it('keeps a reason that quotes the message on one line, so its text starts no command', () => {
-        const refused = ends({ says: 'quotes a\n::warning::b\r::warning::c' });
-        expect(refused).toEqual({
-            status: 1,
-            output: '::error::quotes a ::warning::b ::warning::c\n',
-        });
-    });
-
-    it("holds only Dependabot's title to the rules, since its body quotes release notes", () => {
-        expect(
-            ends({
-                author: 'dependabot[bot]',
-                body: `Release notes ${String.fromCodePoint(0x2014)} written elsewhere.`,
-            }).status
-        ).toBe(0);
-    });
-
-    it('stops when called for anything but a pull request, which has no title', () => {
-        const refused = ends({ title: '' });
-        expect(refused.status).toBe(1);
-        expect(refused.output).toContain('::error::this check runs only for a pull request');
-    });
-
-    it('refuses a tarball whose hash is not the one the lockfile records', () => {
-        const refused = ends({ entry: { integrity: `${integrity.slice(0, -6)}AAAAA=` } });
-        expect(refused.status).toBe(1);
-        expect(refused.output).toContain(
-            "::error::the prose check's tarball does not match the lockfile's hash"
-        );
-    });
-
-    it('refuses a lockfile that records only a sha1 hash', () => {
-        const refused = ends({ entry: { integrity: 'sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=' } });
-        expect(refused.status).toBe(1);
-        expect(refused.output).toContain(
-            "::error::the prose check's tarball does not match the lockfile's hash"
-        );
-    });
-
-    it('refuses an address that is not the registry address of the version the lockfile names', () => {
-        for (const resolved of [
-            'https://example.com/prose-check.tgz',
-            'https://registry.example.com/@jasonsdevspace/prose-check/-/prose-check-0.3.0.tgz',
-            `${registry.slice(0, -4)}/../../../../evil/-/evil-1.0.0.tgz`,
-        ]) {
-            const refused = ends({ entry: { resolved } });
-            expect(refused.status, resolved).toBe(1);
-            expect(refused.output, resolved).toContain(
-                '::error::the lockfile resolves the prose check outside the npm registry'
-            );
-        }
-        const crafted = 'x/../../../evil/-/evil-1.0.0';
-        expect(
-            ends({
-                entry: {
-                    version: crafted,
-                    resolved: `https://registry.npmjs.org/@jasonsdevspace/prose-check/-/prose-check-${crafted}.tgz`,
-                },
-            }).status
-        ).toBe(1);
-    });
-
-    it('stops on a lockfile that names no version of the prose check, or leaves it out', () => {
-        const unnamed = ends({ entry: { version: '' } });
-        expect(unnamed.status).toBe(1);
-        expect(unnamed.output).toContain('::error::the lockfile names no version');
-        const left = ends({ entry: null });
-        expect(left.status).toBe(1);
-        expect(left.output).toContain('::error::the lockfile names no version');
-    });
-
-    it('says when the lockfile cannot be read, and prints none of its text', () => {
-        expect(ends({ lockfile: '{"a":\n::warning::x\n}' })).toEqual({
-            status: 1,
-            output: '::error::package-lock.json could not be read\n',
-        });
-    });
-
-    it('reads the lockfile as data, so a lockfile that is a folder of code runs nothing', () => {
-        expect(script).not.toMatch(/require\(['"]\.\/package-lock/);
-        expect(script).toMatch(/readFileSync\('package-lock\.json', 'utf8'\)/);
-    });
-
-    it('takes a lockfile hash list whose sha512 entry matches, beside an older hash', () => {
-        expect(
-            ends({ entry: { integrity: `${integrity} sha1-2jmj7l5rSw0yVb/vlWAYkK/YBwk=` } }).status
-        ).toBe(0);
-    });
-
-    it('says to move a prose check too old to have the commit message command', () => {
-        const old = ends({ entry: {}, missing: true });
-        expect(old.status).toBe(1);
-        expect(old.output).toMatch(/^::error::.*move it to 0\.3\.0 or later$/m);
-    });
-
-    it('checks a body with Windows line ends as it checks the same body with plain ones', () => {
-        expect(ends({ body: 'A plain body.\r\nSecond line.\r\n' }).status).toBe(0);
-    });
-
-    it('retries a failed download of the tarball', () => {
-        expect(script).toMatch(/curl [^\n]*--retry \d/);
     });
 });

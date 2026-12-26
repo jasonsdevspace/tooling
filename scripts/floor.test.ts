@@ -1,18 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs';
-
 import { describe, expect, it } from 'vitest';
 
 import { floorOf } from './floor.mjs';
-
-/** Every published package's engines range, by folder name. */
-const published = readdirSync(new URL('../packages/', import.meta.url))
-    .map((name) => ({
-        name,
-        manifest: JSON.parse(
-            readFileSync(new URL(`../packages/${name}/package.json`, import.meta.url), 'utf8')
-        ) as { private?: boolean; engines?: { node?: string } },
-    }))
-    .filter(({ manifest }) => manifest.private !== true);
+import { published } from './published';
 
 describe('the oldest supported Node', () => {
     it('is read from a lower bound alone, down to the patch', () => {

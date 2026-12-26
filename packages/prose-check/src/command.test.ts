@@ -22,12 +22,18 @@ const isolated = (): NodeJS.ProcessEnv => ({
 
 /**
  * Runs the command from a folder inside a throwaway repository holding the files given, with the
- * tracked ones added to git's index and the untracked ones left for git to find.
+ * tracked ones added to git's index, the untracked ones left for git to find, and the deleted ones
+ * gone from the folder but still in the index.
  */
 const runIn = (
     tracked: Record<string, string | null>,
     untracked: Record<string, string> = {},
-    { from = '.', args = [], git = true }: { from?: string; args?: string[]; git?: boolean } = {}
+    {
+        from = '.',
+        args = [],
+        git = true,
+        deleted = [],
+    }: { from?: string; args?: string[]; git?: boolean; deleted?: string[] } = {}
 ) => {
     const root = mkdtempSync(join(tmpdir(), 'prose-check-'));
     const options = { cwd: root, env: isolated(), timeout: 10_000 };
@@ -43,6 +49,7 @@ const runIn = (
         write({ 'package.json': '{}\n', ...tracked });
         if (git) execFileSync('git', ['add', '--all'], options);
         write(untracked);
+        for (const path of deleted) rmSync(join(root, path));
         mkdirSync(join(root, from), { recursive: true });
         const { status, stdout, stderr } = spawnSync(process.execPath, [COMMAND, ...args], {
             ...options,
@@ -78,6 +85,16 @@ describe('the check-prose command', () => {
         );
         expect(result.stderr).toContain('notes.md:1  semicolon in prose');
         expect(result.stderr).not.toContain('built/a.md');
+    });
+
+    it('passes over a tracked file that was deleted and not staged', () => {
+        const result = runIn(
+            { 'README.md': 'Plain.\n', 'gone.md': 'One clause; then another.\n' },
+            {},
+            { deleted: ['gone.md'] }
+        );
+        expect(result.stderr).toBe('');
+        expect(result.status).toBe(0);
     });
 
     it('reads the whole repository when run from a folder inside it', () => {

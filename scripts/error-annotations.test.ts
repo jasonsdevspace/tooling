@@ -20,7 +20,7 @@ describe("a failed check's reason, as the runner reads it", () => {
     const agree = 'Check tag, version, changelog and branch';
     const agreeing = {
         'packages/config/package.json': '{"version":"1.2.3"}',
-        'packages/config/CHANGELOG.md': '# Changelog\n\n## 1.2.3\n',
+        'packages/config/CHANGELOG.md': '# Changelog\n\n## 1.2.3\n\n## 1.2.2\n',
         'packages/config/changes/README.md': '',
     };
     const TAG = 'config-v1.2.3';

@@ -103,8 +103,10 @@ describe('the workflows', () => {
                 .filter(({ text: step }) => !/^\s+persist-credentials: false$/m.test(step))
                 .map(() => path)
         );
-        for (const path of [RELEASE, '.github/workflows/ci.yml'])
-            expect(workflows.get(path) ?? '', path).toMatch(/uses: actions\/checkout@/);
+        for (const path of ['release', 'ci', 'message', 'pr-message'])
+            expect(workflows.get(`.github/workflows/${path}.yml`), path).toMatch(
+                /uses: actions\/checkout@/
+            );
         expect(keeping).toEqual([]);
     });
 
@@ -212,7 +214,7 @@ describe('the workflows', () => {
             .replace(/\r\n/g, '\n')
             .replace(/^[ \t]*#.*\n/gm, '')
             .replace(/[ \t]+#[ \t].*$/gm, '');
-        expect(ci).not.toMatch(/id-token:\s*write|write-all/);
+        expect(ci).not.toMatch(/id-token['"]?:\s*['"]?write|write-all/);
     });
 
     it('name no secret in any workflow', () => {
@@ -291,7 +293,7 @@ describe('the release workflow', () => {
             /^ {8}permissions:\n {12}contents: read\n {12}id-token: write\n/m
         );
         // The lines above the jobs give their permissions to every job that sets none.
-        const token = /id-token:\s*write|write-all/;
+        const token = /id-token['"]?:\s*['"]?write|write-all/;
         expect(jobs.filter(({ body }) => token.test(body)).map(({ id }) => id)).toEqual([
             'publish',
         ]);

@@ -48,7 +48,8 @@ demo/.npmrc  is missing, and each package root holds one with the three settings
 
 Each problem names the file, and the line where there is one. The command exits 0 when the
 repository keeps the rule, 1 when it does not, and 2 with how to run it when given an argument or
-run outside a git repository.
+run outside a git repository. In GitHub Actions the first problem is also marked as an error, so the
+run's page says why the step failed.
 
 ## The rule `check-installs` holds
 
@@ -158,7 +159,8 @@ README.md:1: tells a reader Node 22
 ```
 
 The command exits 0 when everything names the major in `.nvmrc`, 1 when something does not, and 2
-with what went wrong when run outside a git repository.
+with what went wrong when given an argument or run outside a git repository. It marks its reason in
+GitHub Actions as `check-installs` does.
 
 ## What it exports
 

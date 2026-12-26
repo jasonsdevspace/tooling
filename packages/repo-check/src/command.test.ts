@@ -14,10 +14,13 @@ const COMMAND = fileURLToPath(new URL('../bin/check-installs.mjs', import.meta.u
 
 /**
  * The environment with every `GIT_` variable dropped and git's global and system config shut off,
- * so a throwaway repository is not pointed at a real one by a hook's variables.
+ * so a throwaway repository is not pointed at a real one by a hook's variables, and outside GitHub
+ * Actions unless a test says otherwise.
  */
 const isolated = (): NodeJS.ProcessEnv => ({
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
+    ...Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => !/^(?:GIT_|GITHUB_ACTIONS$)/.test(name))
+    ),
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
 });
@@ -36,7 +39,14 @@ const runIn = (
         git = true,
         npm = '11.14.0',
         agent,
-    }: { args?: string[]; git?: boolean; npm?: string; agent?: string } = {}
+        actions = false,
+    }: {
+        args?: string[];
+        git?: boolean;
+        npm?: string;
+        agent?: string;
+        actions?: boolean;
+    } = {}
 ) => {
     const root = mkdtempSync(join(tmpdir(), 'repo-check-'));
     // A stand-in npm first on the path, which prints the version given, so a test does not hang on
@@ -44,6 +54,7 @@ const runIn = (
     // out unless a test gives one, since the command reads it first.
     const env = isolated();
     delete env['npm_config_user_agent'];
+    if (actions) env['GITHUB_ACTIONS'] = 'true';
     if (agent !== undefined) env['npm_config_user_agent'] = agent;
     const bin = mkdtempSync(join(tmpdir(), 'repo-check-npm-'));
     writeFileSync(join(bin, 'npm'), `#!/bin/sh\necho ${npm}\n`, { mode: 0o755 });
@@ -79,6 +90,15 @@ describe('check-installs', () => {
         expect(
             runIn({ '.npmrc': `; settings\nignore-scripts = true\n${OFF.slice(20)}` }).status
         ).toBe(0);
+    });
+
+    it('marks its reason as an error in GitHub Actions', () => {
+        expect(runIn({ '.npmrc': null }, { actions: true }).stdout).toMatch(
+            /^::error::Install check failed: \.npmrc {2}is missing[^\n]*\n$/
+        );
+        expect(runIn({}, { actions: true, args: ['.'] }).stdout).toMatch(
+            /^::error::check-installs could not run: check-installs takes no arguments[^\n]*\n$/
+        );
     });
 
     it('refuses a package root with no .npmrc, or one that leaves the setting out', () => {

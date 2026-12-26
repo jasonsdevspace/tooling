@@ -6,19 +6,31 @@
  * passes otherwise. It exits 0 on a pass, 1 on a refusal, and 2 with what went wrong when run
  * outside a git repository.
  */
+import { annotate } from '../src/annotate.mjs';
 import { nodeFiles, nodeMismatches, repositoryRoot } from '../src/index.mjs';
+
+if (process.argv.length > 2) {
+    const reason =
+        'check-node takes no arguments and reads the whole repository it is run in. Run it from anywhere inside the repository.';
+    console.error(reason);
+    annotate('check-node could not run', [reason]);
+    process.exit(2);
+}
 
 /** @type {Map<string, string>} */
 let files;
 try {
     files = nodeFiles(repositoryRoot(process.cwd()));
 } catch (error) {
-    console.error(`check-node: ${error instanceof Error ? error.message : String(error)}`);
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(`check-node: ${reason}`);
+    annotate('check-node could not run', [reason]);
     process.exit(2);
 }
 const problems = nodeMismatches(files);
 if (problems.length > 0) {
     console.error(`Node version check failed.\n\n${problems.join('\n')}`);
+    annotate('Node version check failed', problems);
     process.exit(1);
 }
 console.log(`Node version check passed. Everything names Node ${files.get('.nvmrc')?.trim()}.`);

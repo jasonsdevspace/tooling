@@ -66,21 +66,6 @@ const keptLines = (raw, setting) => {
 };
 
 /**
- * The message git will store: everything above the scissors line, without git's own comment
- * lines, with the comment prefix worked out from the repository's setting as `commentOf` does.
- *
- * @param {string} raw
- * @param {string} commentChar
- * @returns {string}
- */
-export function storedMessage(raw, commentChar) {
-    const lines = raw.split('\n');
-    return keptLines(raw, commentChar)
-        .filter((line, index) => line !== '' || lines[index] === '')
-        .join('\n');
-}
-
-/**
  * The text to check, line for line as the author wrote it: the message with git's comment lines
  * blanked and the diff below the scissors left out, or, for one GitHub writes as it is, such as a
  * pull request's title and body, every line of it.

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { commentOf, messageProblems, storedMessage, textToCheck, TOOLS } from './message.mjs';
+import { commentOf, messageProblems, textToCheck, TOOLS } from './message.mjs';
 
 const DASH = String.fromCodePoint(0x2014);
 
@@ -96,11 +96,11 @@ describe('the commit message check', () => {
             'diff --git a/x b/x',
             '+// talk to claude; and more',
         ].join('\n');
-        expect(storedMessage(raw, '#')).toBe('Fix the check');
-        expect(storedMessage('Fix\n; a comment in another style', ';')).toBe('Fix');
+        expect(textToCheck(raw, '#', false)).toBe('Fix the check\n');
+        expect(textToCheck('Fix\n; a comment in another style', ';', false)).toBe('Fix\n');
         const auto =
             'Fix\n# a heading the author wrote\n; ------------------------ >8 ------------------------\n+claude; diff';
-        expect(storedMessage(auto, '#')).toBe('Fix\n# a heading the author wrote');
+        expect(textToCheck(auto, '#', false)).toBe('Fix\n# a heading the author wrote');
     });
 
     it('works out the comment character as git does when it is auto', () => {

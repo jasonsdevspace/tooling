@@ -9,12 +9,14 @@
  */
 import { execFileSync } from 'node:child_process';
 
+import { annotate } from '../src/annotate.mjs';
 import { installProblems, npmFloorProblems, repositoryRoot } from '../src/index.mjs';
 
 if (process.argv.length > 2) {
-    console.error(
-        'check-installs takes no arguments and reads the whole repository it is run in. Run it from anywhere inside the repository.'
-    );
+    const reason =
+        'check-installs takes no arguments and reads the whole repository it is run in. Run it from anywhere inside the repository.';
+    console.error(reason);
+    annotate('check-installs could not run', [reason]);
     process.exit(2);
 }
 
@@ -33,7 +35,9 @@ try {
         });
     failures = [...npmFloorProblems(npm), ...installProblems(repositoryRoot(process.cwd()))];
 } catch (error) {
-    console.error(`check-installs: ${error instanceof Error ? error.message : String(error)}`);
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(`check-installs: ${reason}`);
+    annotate('check-installs could not run', [reason]);
     process.exit(2);
 }
 if (failures.length > 0) {
@@ -41,6 +45,7 @@ if (failures.length > 0) {
         `Install check failed. Each place below lets npm run install scripts or fetch what it should not:\n`
     );
     console.error(failures.join('\n'));
+    annotate('Install check failed', failures);
     process.exit(1);
 }
 console.log('Install check passed. npm runs no install scripts here.');

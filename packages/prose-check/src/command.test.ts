@@ -12,10 +12,13 @@ const COMMAND = fileURLToPath(new URL('../bin/check-prose.mjs', import.meta.url)
 
 /**
  * The environment with every `GIT_` variable dropped and git's global and system config shut off,
- * so a throwaway repository is not pointed at a real one by a hook's variables.
+ * so a throwaway repository is not pointed at a real one by a hook's variables, and outside GitHub
+ * Actions unless a test says otherwise.
  */
 const isolated = (): NodeJS.ProcessEnv => ({
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
+    ...Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => !/^(?:GIT_|GITHUB_ACTIONS$)/.test(name))
+    ),
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
 });
@@ -33,10 +36,21 @@ const runIn = (
         args = [],
         git = true,
         deleted = [],
-    }: { from?: string; args?: string[]; git?: boolean; deleted?: string[] } = {}
+        actions = false,
+    }: {
+        from?: string;
+        args?: string[];
+        git?: boolean;
+        deleted?: string[];
+        actions?: boolean;
+    } = {}
 ) => {
     const root = mkdtempSync(join(tmpdir(), 'prose-check-'));
-    const options = { cwd: root, env: isolated(), timeout: 10_000 };
+    const options = {
+        cwd: root,
+        env: { ...isolated(), ...(actions ? { GITHUB_ACTIONS: 'true' } : {}) },
+        timeout: 10_000,
+    };
     const write = (files: Record<string, string | null>): void => {
         for (const [path, text] of Object.entries(files)) {
             if (text === null) continue;
@@ -132,7 +146,7 @@ describe('the check-prose command', () => {
         const result = runIn({ 'package.json': configured(proseCheck) });
         expect(result.stderr.trim().split('\n')).toHaveLength(1);
         expect(result.stderr).toContain(message);
-        expect(result.status).toBe(1);
+        expect(result.status).toBe(2);
     });
 
     it('refuses a skipped path that matches no file, naming it', () => {
@@ -143,7 +157,7 @@ describe('the check-prose command', () => {
         expect(result.stderr.trim()).toBe(
             'check-prose: proseCheck.skip names "gone.md", which matches no file'
         );
-        expect(result.status).toBe(1);
+        expect(result.status).toBe(2);
     });
 
     it('reads a repository with no package.json at its root, skipping nothing', () => {
@@ -158,13 +172,13 @@ describe('the check-prose command', () => {
         expect(result.stderr.trim()).toBe(
             'check-prose: package.json at the repository root is not valid JSON'
         );
-        expect(result.status).toBe(1);
+        expect(result.status).toBe(2);
     });
 
     it('fails with one line outside a git repository', () => {
         const result = runIn({ 'README.md': 'Plain.\n' }, {}, { git: false });
         expect(result.stderr.trim()).toMatch(/^check-prose: .* is not inside a git repository$/);
-        expect(result.status).toBe(1);
+        expect(result.status).toBe(2);
     });
 
     it('refuses a file named on the command line rather than passing it unread', () => {
@@ -172,6 +186,24 @@ describe('the check-prose command', () => {
         expect(result.stdout).not.toContain('Prose check passed');
         expect(result.stderr).toContain('check-prose takes no arguments');
         expect(result.stderr).toContain('proseProblems(path, text)');
-        expect(result.status).toBe(1);
+        expect(result.status).toBe(2);
+    });
+
+    it('marks the first problem as one error in GitHub Actions, and nothing anywhere else', () => {
+        const files = { 'a.md': 'Now 100% done; then ::warning::more.\n', 'b.md': 'One; two.\n' };
+        expect(runIn(files).stdout).toBe('');
+        const { status, stdout } = runIn(files, {}, { actions: true });
+        expect(status).toBe(1);
+        expect(stdout).toBe(
+            "::error::Prose check failed: a.md:1  semicolon in prose%0A    Now 100%25 done; then ::warning::more.%0A1 more in this step's log\n"
+        );
+    });
+
+    it('marks why it could not run as an error in GitHub Actions', () => {
+        const { status, stdout } = runIn({ 'package.json': '{ not json' }, {}, { actions: true });
+        expect(status).toBe(2);
+        expect(stdout).toBe(
+            '::error::check-prose could not run: package.json at the repository root is not valid JSON\n'
+        );
     });
 });

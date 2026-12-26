@@ -1,7 +1,7 @@
 {
     "name": "@jasonsdevspace/prose-check",
     "version": "0.4.0",
-    "description": "Fails a build on prose that should never reach a reader, such as an em dash, a semicolon joining clauses, a TODO, an issue number in a comment or a British spelling.",
+    "description": "Catches what was never meant to ship in comments, docs and page text, such as a leftover TODO, a placeholder still to fill in or an issue number in a comment, and fails the build with the file, the line and the rule.",
     "keywords": [
         "prose",
         "lint",

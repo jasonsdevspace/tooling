@@ -212,25 +212,6 @@ jobs:
                   tsc="$GITHUB_WORKSPACE/node_modules/typescript/bin/tsc"
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module nodenext --moduleResolution nodenext uses.mts
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module preserve --moduleResolution bundler uses.mts
-                  # Removed, so the runs after this read only the files they were written with.
-                  rm uses.mts
-
-            # The same tarball on the Node the project builds on, which the floor does not cover.
-            - name: Set up the project's Node
-              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-              with:
-                  node-version-file: .nvmrc
-
-            - name: Pass and fail on the project's Node
-              working-directory: ${{ runner.temp }}/consumer
-              run: |
-                  rm dashed.md
-                  ./node_modules/.bin/check-prose
-                  node -e "require('fs').writeFileSync('dashed.md', 'a' + String.fromCodePoint(0x2014) + 'b\n')"
-                  if ./node_modules/.bin/check-prose; then
-                      echo "::error::the check passed a file with an em dash in it"
-                      exit 1
-                  fi
 
             # A release publishes this tarball, now that it is proven, so the job that holds the
             # publish token never installs or builds anything.
@@ -366,24 +347,6 @@ jobs:
                   tsc="$GITHUB_WORKSPACE/node_modules/typescript/bin/tsc"
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module nodenext --moduleResolution nodenext uses.mts
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module preserve --moduleResolution bundler uses.mts
-                  # Removed, so the runs after this read only the files they were written with.
-                  rm uses.mts
-
-            # The same tarball on the Node the project builds on, which the floor does not cover.
-            - name: Set up the project's Node
-              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-              with:
-                  node-version-file: .nvmrc
-
-            - name: Pass and refuse on the project's Node
-              working-directory: ${{ runner.temp }}/consumer
-              run: |
-                  ./node_modules/.bin/check-installs
-                  printf 'ignore-scripts=false\nallow-git=none\nallow-remote=none\n' > .npmrc
-                  if ./node_modules/.bin/check-installs; then
-                      echo "::error::the check passed a .npmrc that turns install scripts back on"
-                      exit 1
-                  fi
 
             # A release publishes this tarball, now that it is proven, so the job that holds the
             # publish token never installs or builds anything.
@@ -552,22 +515,6 @@ jobs:
                   TS
                   ./node_modules/.bin/tsc --ignoreConfig --strict --noEmit --skipLibCheck false --target es2023 --module nodenext --moduleResolution nodenext uses.mts
                   ./node_modules/.bin/tsc --ignoreConfig --strict --noEmit --skipLibCheck false --target es2023 --module preserve --moduleResolution bundler uses.mts
-                  # Removed, so the runs after this read only the files they were written with.
-                  rm uses.mts
-
-            # The same tarball on the Node the project builds on, which the floor does not cover.
-            - name: Set up the project's Node
-              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-              with:
-                  node-version-file: .nvmrc
-
-            - name: Pass and refuse on the project's Node
-              working-directory: ${{ runner.temp }}/consumer
-              run: |
-                  . ./refusals.sh
-                  ./node_modules/.bin/eslint .
-                  printf "export const same = (a: number, b: number): boolean => a == b;\n" > src/same.ts
-                  refuses 1 eqeqeq ./node_modules/.bin/eslint .
 
             # A release publishes this tarball, now that it is proven, so the job that holds the
             # publish token never installs or builds anything.

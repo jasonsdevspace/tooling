@@ -1,8 +1,6 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
@@ -110,55 +108,6 @@ describe('the workflows', () => {
         expect(keeping).toEqual([]);
     });
 
-    /**
-     * How the release's agree step ends for a package folder holding the version and changelog
-     * given, when the tag names `version`: its version, heading and Unreleased checks, taken from
-     * the workflow and run in bash, as the release runs them.
-     */
-    const agreeEnds = (declared: string, changelog: string, version: string) => {
-        const step =
-            stepsOf(releaseJob('agree')).find(({ text }) => /declared=/.test(text))?.text ?? '';
-        const block = /declared=[\s\S]*?(?=\n\s*left=)/.exec(step)?.[0] ?? '';
-        expect(block).not.toBe('');
-        const root = mkdtempSync(join(tmpdir(), 'agree-'));
-        try {
-            mkdirSync(join(root, 'package'));
-            writeFileSync(
-                join(root, 'package', 'package.json'),
-                JSON.stringify({ version: declared })
-            );
-            writeFileSync(join(root, 'package', 'CHANGELOG.md'), changelog);
-            // GitHub runs a step's block with these options, so the test stops where it does.
-            const { status, stdout } = spawnSync(
-                'bash',
-                ['--noprofile', '--norc', '-eo', 'pipefail', '-c', block.replace(/^\s+/gm, '')],
-                {
-                    cwd: root,
-                    env: { dir: 'package', version, PATH: process.env['PATH'] ?? '' },
-                    encoding: 'utf8',
-                }
-            );
-            return { status, stdout };
-        } finally {
-            rmSync(root, { recursive: true, force: true });
-        }
-    };
-
-    it('release only a version its package declares and its changelog heads, with no Unreleased heading left', () => {
-        const changelog = '# Changelog\n\n## 0.2.0\n\nA change.\n\n## 0.1.0\n\nThe first.\n';
-        expect(agreeEnds('0.2.0', changelog, '0.2.0').status).toBe(0);
-        const stops = (ends: { status: number | null; stdout: string }, says: string) => {
-            expect(ends.status).toBe(1);
-            expect(ends.stdout).toContain(says);
-        };
-        stops(agreeEnds('0.1.0', changelog, '0.2.0'), 'the tag says 0.2.0');
-        stops(agreeEnds('0.3.0', changelog, '0.3.0'), 'has no entry for 0.3.0');
-        stops(
-            agreeEnds('0.2.0', `# Changelog\n\n## Unreleased\n\n${changelog.slice(13)}`, '0.2.0'),
-            'still has an Unreleased heading'
-        );
-    });
-
     it('name the package from its tag, and stop on a tag that names none', () => {
         expect(packageFor('prose-check-v0.2.0')).toBe('prose-check');
         expect(packageFor('prose-check-v0.2.0-next.1')).toBe('prose-check');
@@ -218,7 +167,7 @@ describe('the workflows', () => {
     // it sets both.
     const FETCH_SETTINGS_NODE = [24, 18, 0] as const;
 
-    it('set the fetch settings in an oldest Node job exactly where its npm reads them', () => {
+    it("run each oldest Node job on its package's floor, with the fetch settings exactly where its npm reads them", () => {
         const ci = workflows.get('.github/workflows/ci.yml') ?? '';
         const jobs = jobsOf(ci);
         for (const { name, manifest } of published) {
@@ -226,6 +175,8 @@ describe('the workflows', () => {
             expect(floor, name).toBeDefined();
             const body = jobs.find(({ id }) => id === `${name}-floor`)?.body ?? '';
             expect(body, name).not.toBe('');
+            // The Node read from the package's own range, never the project's.
+            expect(body, name).toMatch(new RegExp(`^ {18}node-version-file: ${name}-floor$`, 'm'));
             // Anywhere in the job but an install's own flags, so a heredoc, tee or npm config set is
             // found as a redirect is. An install names both flags whatever npm runs it, since the
             // repo check needs them on an install outside the checkout.
@@ -339,6 +290,12 @@ describe('the release workflow', () => {
         expect(job('publish')).toMatch(
             /^ {8}permissions:\n {12}contents: read\n {12}id-token: write\n/m
         );
+        // The lines above the jobs give their permissions to every job that sets none.
+        const token = /id-token:\s*write|write-all/;
+        expect(jobs.filter(({ body }) => token.test(body)).map(({ id }) => id)).toEqual([
+            'publish',
+        ]);
+        expect(text.slice(0, text.search(/^jobs:/m))).not.toMatch(token);
     });
 
     it('stages with provenance, under next for a version with a hyphen and latest otherwise', () => {

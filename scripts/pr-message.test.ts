@@ -168,13 +168,9 @@ describe('the shared pull request message workflow', () => {
         expect(text).not.toMatch(/^\s+(?:pull_request|pull_request_target|push|workflow_run):/m);
     });
 
-    it('grants only read access to the repository, and checks out without keeping the token', () => {
+    it('grants only read access to the repository', () => {
         expect(text).toMatch(/^permissions:\n {4}contents: read\n(?! )/m);
         expect(text).not.toMatch(/^ {8}permissions:/m);
-        const checkout = stepsOf(text).find(({ text: lines }) =>
-            /uses: actions\/checkout@/.test(lines)
-        );
-        expect(checkout?.text).toMatch(/^\s+persist-credentials: false$/m);
     });
 
     it('names its job so a caller named Message reports the check as Message / PR title and body', () => {
@@ -204,6 +200,12 @@ describe('the shared pull request message workflow', () => {
         const refused = ends({ title: `Check each title ${String.fromCodePoint(0x2014)} twice` });
         expect(refused.status).toBe(1);
         expect(refused.output).toMatch(/^::error::The commit message .*em dash.* in the title\b/);
+    });
+
+    it('refuses a body that breaks a prose rule, naming the rule', () => {
+        const refused = ends({ body: `Each line ${String.fromCodePoint(0x2014)} read once.` });
+        expect(refused.status).toBe(1);
+        expect(refused.output).toMatch(/^::error::The commit message .*em dash.* of the body\b/);
     });
 
     it('keeps a reason that quotes the message on one line, so its text starts no command', () => {

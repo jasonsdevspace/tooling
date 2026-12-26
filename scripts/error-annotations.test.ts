@@ -1,12 +1,10 @@
-import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { jobsOf, runOf, stepsOf } from './workflow-text';
+import { runStep } from './run-step';
 
 /*
  * GitHub shows a failed step on the run's page as an exit code alone, unless a line it prints is
@@ -17,51 +15,6 @@ import { jobsOf, runOf, stepsOf } from './workflow-text';
 
 const root = join(import.meta.dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
-
-/** What a step is given: the files in the folder it runs in, its environment and stand-ins. */
-interface Given {
-    readonly files?: Readonly<Record<string, string>>;
-    readonly env?: Readonly<Record<string, string>>;
-    /** Shell put before the step, such as a function that stands in for a command. */
-    readonly before?: string;
-}
-
-/** Runs a job's own step with bash, as the runner does, in a folder holding the files given. */
-const runStep = (
-    file: string,
-    job: string,
-    name: string,
-    { files = {}, env = {}, before = '' }: Given
-) => {
-    const body = jobsOf(read(`.github/workflows/${file}.yml`)).find(({ id }) => id === job)?.body;
-    const step = stepsOf(body ?? '').find(({ text }) => text.includes(`- name: ${name}\n`));
-    const script = runOf(step?.text ?? '');
-    if (script === '') throw new Error(`${file}.yml has no step in ${job} named ${name}`);
-    const at = mkdtempSync(join(tmpdir(), 'annotations-'));
-    try {
-        for (const [path, text] of Object.entries(files)) {
-            mkdirSync(dirname(join(at, path)), { recursive: true });
-            writeFileSync(join(at, path), text);
-        }
-        const { status, stdout, stderr } = spawnSync('bash', ['-e', '-c', `${before}\n${script}`], {
-            cwd: at,
-            encoding: 'utf8',
-            env: {
-                PATH: process.env['PATH'] ?? '',
-                RUNNER_TEMP: at,
-                GITHUB_OUTPUT: join(at, 'output'),
-                GITHUB_STEP_SUMMARY: join(at, 'summary'),
-                ...env,
-            },
-        });
-        const lines = `${stdout}${stderr}`.split('\n');
-        // The runner reads `::` as a command after any spaces, and `##[` anywhere in a line. A line
-        // that starts with `::error::` is that one command, whatever else it holds.
-        return { status, commands: lines.filter((line) => /^\s*::|##\[/.test(line)) };
-    } finally {
-        rmSync(at, { recursive: true, force: true });
-    }
-};
 
 describe("a failed check's reason, as the runner reads it", () => {
     const agree = 'Check tag, version, changelog and branch';
@@ -94,8 +47,8 @@ describe("a failed check's reason, as the runner reads it", () => {
             'the tag says 1.2.3 but packages/config/package.json says 1 ::warning::x ::warning::y',
         ],
         [
-            'no entry',
-            { 'packages/config/CHANGELOG.md': '' },
+            'an entry for a longer version alone',
+            { 'packages/config/CHANGELOG.md': '# Changelog\n\n## 1.2.30\n' },
             onMain,
             'packages/config/CHANGELOG.md has no entry for 1.2.3',
         ],
@@ -200,9 +153,9 @@ describe("a failed check's reason, as the runner reads it", () => {
     });
 
     /** Runs this repository's own check of a pull request, on its own command. */
-    const message = (TITLE: string, BODY: string, before = '') =>
+    const message = (TITLE: string, BODY: string, before = '', AUTHOR = 'someone') =>
         runStep('message', 'message', 'Check the title and body', {
-            env: { TITLE, BODY, AUTHOR: 'someone' },
+            env: { TITLE, BODY, AUTHOR },
             before: `${before}\ncd "${root}"`,
         });
 
@@ -216,6 +169,20 @@ describe("a failed check's reason, as the runner reads it", () => {
         expect(commands).toEqual([
             expect.stringMatching(/^::error::The commit message .*em dash.* in the title\b/),
         ]);
+    });
+
+    it("names the rule a pull request's body breaks, and passes over Dependabot's, which quotes release notes", () => {
+        const body = `Each line ${String.fromCodePoint(0x2014)} read once.`;
+        expect(message('Check each body', body)).toEqual({
+            status: 1,
+            commands: [
+                expect.stringMatching(/^::error::The commit message .*em dash.* of the body\b/),
+            ],
+        });
+        expect(message('Check each body', body, '', 'dependabot[bot]')).toEqual({
+            status: 0,
+            commands: [],
+        });
     });
 
     it('keeps a reason that quotes the message on one line, so its text starts no command', () => {

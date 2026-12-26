@@ -22,7 +22,7 @@ Each package is versioned on its own and keeps its own changelog.
 
 The repository also holds a [workflow](.github/workflows/pr-message.yml) that other repositories
 call to check a pull request's title and body with the prose check's `check-commit-message`. The
-caller pins it to a commit, such as the one tagged `pr-message-v1.1.0`, and it runs the prose check
+caller pins it to a commit, such as the one tagged `pr-message/v1.1.0`, and it runs the prose check
 the caller's lockfile names, 0.3.0 or later.
 
 ## Development

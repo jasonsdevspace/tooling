@@ -125,6 +125,29 @@ describe("a failed check's reason, as the runner reads it", () => {
         });
     });
 
+    it.each([
+        [
+            'Check the lockfile matches the manifests',
+            'npm() { :; }; git() { return 1; }',
+            'package-lock.json does not match the manifests, so run npm install --package-lock-only and commit it',
+        ],
+        [
+            'Format check',
+            'npm() { return 1; }',
+            'some files are not formatted, so run npm run format and commit what it changes',
+        ],
+    ])('names what to run after a failed step, %s', (name, before, reason) => {
+        expect(runStep('ci', 'verify', name, { before })).toEqual({
+            status: 1,
+            commands: [`::error::${reason}`],
+        });
+        const passing = 'npm() { :; }; git() { :; }';
+        expect(runStep('ci', 'verify', name, { before: passing })).toEqual({
+            status: 0,
+            commands: [],
+        });
+    });
+
     const packs = [
         ['prose-check', 'Pack the prose check'],
         ['repo-check', 'Pack the repo check'],

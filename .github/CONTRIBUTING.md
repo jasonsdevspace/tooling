@@ -111,8 +111,29 @@ The last list shows one entry and no other: the repository `jasonsdevspace/tooli
 The release workflow stages nothing for a version npm has already published, and passes, with its
 summary saying so. It stops on a version that is staged and not yet promoted, since npm's lookup
 does not show a staged version and the workflow cannot tell one staged by an earlier run from one
-staged from other code. A run whose later step failed is repeated with "Re-run failed jobs", which
-keeps the staging and runs only what failed.
+staged from other code. A run whose GitHub release failed is repeated with "Re-run failed jobs",
+which keeps the staging and runs only what failed.
+
+Where the job that stages the version fails after the version was staged, repeating it stops at the
+staged version. The maintainer finds the stage id in that run's log, in the line that ends "(staged
+with id ID)". Where the run stopped before npm answered, `npm stage list @jasonsdevspace/PACKAGE`
+gives the id, and since that version may have been staged from other code, `npm stage download ID`
+fetches its tarball, whose `shasum -a 256` has to match the checksum in the oldest Node job's Packed
+summary. The maintainer promotes that version on npm, and only then uses "Re-run failed jobs",
+within the seven days the packed package is kept. The job finds the version on npm, stages nothing
+and passes, and the GitHub release is made.
+
+### The shared message check
+
+The other repositories call `pr-message.yml` at a pinned commit, so a change to it reaches none of
+them until its pin moves. Once a change to it is on main, a maintainer tags that commit
+`pr-message/vVERSION`, such as `pr-message/v1.2.0`, and pushes the tag, which the release tags
+ruleset covers.
+
+Dependabot opens the pull request that moves each pin, since the slash lets it read the version. It
+reads one from the commit a repository pins now as well as from the new one, so both need a tag in
+this form. It changes only the number in the comment beside the pin, so that comment names its tag
+in this form too, as in `# pr-message/v1.1.0`.
 
 ## Security
 

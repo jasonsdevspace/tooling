@@ -54,7 +54,10 @@ jobs:
             - name: Check the lockfile matches the manifests
               run: |
                   npm install --package-lock-only --ignore-scripts
-                  git diff --exit-code package-lock.json
+                  if ! git diff --exit-code package-lock.json; then
+                      echo "::error::package-lock.json does not match the manifests, so run npm install --package-lock-only and commit it"
+                      exit 1
+                  fi
 
             - name: Type-check
               run: npm run type-check
@@ -63,7 +66,11 @@ jobs:
               run: npm run lint
 
             - name: Format check
-              run: npm run format:check
+              run: |
+                  if ! npm run format:check; then
+                      echo "::error::some files are not formatted, so run npm run format and commit what it changes"
+                      exit 1
+                  fi
 
             - name: Prose check
               run: npm run prose

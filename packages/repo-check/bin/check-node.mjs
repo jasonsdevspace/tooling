@@ -6,15 +6,13 @@
  * passes otherwise. It exits 0 on a pass, 1 on a refusal, and 2 with what went wrong when run
  * outside a git repository.
  */
-import { annotate } from '../src/annotate.mjs';
 import { nodeFiles, nodeMismatches, repositoryRoot } from '../src/index.mjs';
+import { stop } from '../src/stop.mjs';
 
 if (process.argv.length > 2) {
-    const reason =
-        'check-node takes no arguments and reads the whole repository it is run in. Run it from anywhere inside the repository.';
-    console.error(reason);
-    annotate('check-node could not run', [reason]);
-    process.exit(2);
+    stop(2, 'check-node could not run', [
+        'check-node takes no arguments and reads the whole repository it is run in. Run it from anywhere inside the repository.',
+    ]);
 }
 
 /** @type {Map<string, string>} */
@@ -23,14 +21,15 @@ try {
     files = nodeFiles(repositoryRoot(process.cwd()));
 } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    console.error(`check-node: ${reason}`);
-    annotate('check-node could not run', [reason]);
-    process.exit(2);
+    stop(2, 'check-node could not run', [reason], `check-node: ${reason}`);
 }
 const problems = nodeMismatches(files);
 if (problems.length > 0) {
-    annotate('Node version check failed', problems);
-    console.error(`Node version check failed.\n\n${problems.join('\n')}`);
-    process.exit(1);
+    stop(
+        1,
+        'Node version check failed',
+        problems,
+        `Node version check failed.\n\n${problems.join('\n')}`
+    );
 }
 console.log(`Node version check passed. Everything names Node ${files.get('.nvmrc')?.trim()}.`);

@@ -189,22 +189,37 @@ describe('the check-prose command', () => {
         expect(result.status).toBe(2);
     });
 
+    /** What GitHub Actions reads as commands in a step's output, up to where they are turned off. */
+    const commands = (output: string) => {
+        const lines = output.split('\n');
+        const off = lines.findIndex((line) => line.startsWith('::stop-commands::'));
+        const token = lines[off]?.slice('::stop-commands::'.length) ?? '';
+        const on = lines.indexOf(`::${token}::`);
+        expect(off).toBeGreaterThan(-1);
+        expect(on).toBeGreaterThan(off);
+        return [...lines.slice(0, off), ...lines.slice(on + 1)].filter((line) => line !== '');
+    };
+
     it('marks the first problem as one error in GitHub Actions, and nothing anywhere else', () => {
-        const files = { 'a.md': 'Now 100% done; then ::warning::more.\n', 'b.md': 'One; two.\n' };
-        expect(runIn(files).stderr).not.toContain('::error::');
+        const files = { 'a.md': '::warning::100% done; then more.\n', 'b.md': 'One; two.\n' };
+        const plain = runIn(files).stderr;
+        expect(plain).toMatch(/^Prose check failed with 2 problem\(s\):\n\na\.md:1 /);
+        expect(plain).not.toMatch(/::(?:error|stop-commands)::/);
         const { status, stderr } = runIn(files, {}, { actions: true });
         expect(status).toBe(1);
-        // First, so a line quoted in the list below it cannot stop GitHub from reading it.
-        expect(stderr.split('\n')[0]).toBe(
-            "::error::Prose check failed: a.md:1  semicolon in prose%0A    Now 100%25 done; then ::warning::more.%0A1 more in this step's log"
-        );
+        expect(stderr).toContain(plain);
+        expect(commands(stderr)).toEqual([
+            "::error::Prose check failed: a.md:1  semicolon in prose%0A    ::warning::100%25 done; then more.%0A1 more in this step's log",
+        ]);
     });
 
-    it('marks why it could not run as an error in GitHub Actions', () => {
-        const { status, stderr } = runIn({ 'package.json': '{ not json' }, {}, { actions: true });
+    it('marks why it could not run as an error in GitHub Actions, whatever the reason quotes', () => {
+        const skip = ['x\n::stop-commands::t'];
+        const files = { 'package.json': configured({ skip }) };
+        const { status, stderr } = runIn(files, {}, { actions: true });
         expect(status).toBe(2);
-        expect(stderr).toMatch(
-            /^::error::check-prose could not run: package\.json at the repository root is not valid JSON$/m
-        );
+        expect(commands(stderr)).toEqual([
+            '::error::check-prose could not run: proseCheck.skip names "x%0A::stop-commands::t", which matches no file',
+        ]);
     });
 });

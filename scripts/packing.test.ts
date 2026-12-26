@@ -79,18 +79,18 @@ describe('the packages, packed once', () => {
             );
     });
 
-    it('stop the job, with a reason, where packing makes no tarball', () => {
-        const empty = join(temp, 'empty');
-        mkdirSync(empty);
-        writeFileSync(join(empty, 'npm'), '#!/bin/sh\n');
-        chmodSync(join(empty, 'npm'), 0o755);
-        const PATH = `${empty}:${process.env['PATH'] ?? ''}`;
-        const { status, errors, outputs } = run('pack-packages.sh', [], empty, { PATH });
+    it.each([
+        ['makes no tarball', 'exit 0', /^::error::packing \S+ did not make exactly one tarball$/],
+        ['fails', 'exit 1', /^::error::packing \S+ failed, and the log above says why$/],
+    ])('stop the job, with a reason, where packing %s', (_name, npm, reason) => {
+        const at = mkdtempSync(join(temp, 'pack-'));
+        writeFileSync(join(at, 'npm'), `#!/bin/sh\n${npm}\n`);
+        chmodSync(join(at, 'npm'), 0o755);
+        const PATH = `${at}:${process.env['PATH'] ?? ''}`;
+        const { status, errors, outputs } = run('pack-packages.sh', [], at, { PATH });
         expect({ status, errors, outputs }).toEqual({
             status: 1,
-            errors: [
-                expect.stringMatching(/^::error::packing \S+ did not make exactly one tarball$/),
-            ],
+            errors: [expect.stringMatching(reason)],
             outputs: {},
         });
     });

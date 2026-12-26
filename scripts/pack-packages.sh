@@ -8,7 +8,10 @@ sums=""
 for folder in packages/*/; do
     name=$(basename "$folder")
     mkdir -p "$RUNNER_TEMP/packed/$name"
-    npm pack --ignore-scripts --workspace "@jasonsdevspace/$name" --pack-destination "$RUNNER_TEMP/packed/$name"
+    if ! npm pack --ignore-scripts --workspace "@jasonsdevspace/$name" --pack-destination "$RUNNER_TEMP/packed/$name"; then
+        echo "::error::packing $name failed, and the log above says why"
+        exit 1
+    fi
     tarballs=("$RUNNER_TEMP/packed/$name"/*.tgz)
     if [ "${#tarballs[@]}" -ne 1 ] || [ ! -f "${tarballs[0]}" ]; then
         echo "::error::packing $name did not make exactly one tarball"

@@ -121,8 +121,14 @@ describe('the workflows', () => {
     it('publish the package the tag names, from its own artifact and its own checksum', () => {
         const publish = releaseJob('publish');
         expect(publish).toMatch(/name: \$\{\{ needs\.agree\.outputs\.package \}\}-package\s*$/m);
-        expect(publish).toMatch(
-            /^ {12}SHA256: \$\{\{ needs\.agree\.outputs\.package == 'prose-check' && needs\.checks\.outputs\.prose-check-sha256 \|\| needs\.agree\.outputs\.package == 'repo-check' && needs\.checks\.outputs\.repo-check-sha256 \|\| needs\.agree\.outputs\.package == 'config' && needs\.checks\.outputs\.config-sha256 \|\| '' \}\}$/m
+        // One branch for each package, in any order, and nothing for a tag that names none.
+        const sum = /^ {12}SHA256: \$\{\{ (.*) \}\}$/m.exec(publish)?.[1]?.split(' || ') ?? [];
+        expect(sum.at(-1)).toBe("''");
+        expect(sum.slice(0, -1).sort()).toEqual(
+            PACKAGES.map(
+                (name) =>
+                    `needs.agree.outputs.package == '${name}' && needs.checks.outputs.${name}-sha256`
+            ).sort()
         );
         expect(publish).toMatch(
             /"\$RUNNER_TEMP\/package\/jasonsdevspace-\$PACKAGE-\$VERSION\.tgz"/
@@ -209,7 +215,7 @@ describe('the workflows', () => {
         for (const name of PACKAGES) {
             const value = `value: \${{ jobs.${name}-floor.result == 'success' && jobs.pack.outputs.${name}-sha256 || '' }}\n`;
             const output = ci.split(`\n            ${name}-sha256:\n`)[1]?.split(/^ {0,12}\S/m)[0];
-            expect(output, name).toContain(value);
+            expect(output ?? '', name).toContain(value);
             expect(ciJob('pack'), name).toContain(
                 `\n            ${name}-sha256: \${{ steps.pack.outputs.${name}-sha256 }}\n`
             );
@@ -230,13 +236,20 @@ describe('the workflows', () => {
         const runs = [...body.matchAll(/^\s+(?:- )?run:(.*)$/gm)].map(([, run]) => run?.trim());
         expect(runs).toEqual(['scripts/pack-packages.sh']);
         expect(body).not.toMatch(/\bcache:/);
-        // What the script itself runs, since a line added there runs in the job too.
-        const script = repositoryFiles(
-            import.meta.url,
-            (path) => path === 'scripts/pack-packages.sh'
-        );
-        const npm = [...script.values()].join('').match(/^\s*(?:npm|npx|node)\b.*$/gm);
-        expect(npm).toEqual([expect.stringMatching(/^\s*npm pack --ignore-scripts /)]);
+        // The script runs in the job too, so it may name npm once, to pack, and nothing else that
+        // installs a dependency or runs one.
+        const script = [
+            ...repositoryFiles(
+                import.meta.url,
+                (path) => path === 'scripts/pack-packages.sh'
+            ).values(),
+        ]
+            .join('')
+            .replace(/^\s*#.*$/gm, '');
+        expect(script).toContain('npm pack --ignore-scripts --workspace ');
+        expect(script.match(/\b(?:npm|npx|node|node_modules|yarn|pnpm|corepack)\b/g)).toEqual([
+            'npm',
+        ]);
     });
 
     it('fail each oldest Node job where packing failed, and check its tarball before any install', () => {
@@ -258,8 +271,14 @@ describe('the workflows', () => {
             expect(text, name).not.toMatch(/^\s+(?:if|continue-on-error):/m);
             expect(text, name).toContain('PACKED: ${{ needs.pack.result }}\n');
             expect(text, name).toContain(`SHA256: \${{ needs.pack.outputs.${name}-sha256 }}\n`);
-            // Every later use of the tarball is the one that was checked.
+            // A failed step let through would leave the job passing with nothing proven.
+            expect(body, name).not.toMatch(/continue-on-error/);
+            // The manifest check and the install both read the tarball that was checked.
+            const given = [...body.matchAll(/^\s+TARBALL: (.*)$/gm)].map(([, value]) => value);
+            const checked = '${{ steps.packed.outputs.tarball }}';
+            expect(given, name).toEqual([checked, checked]);
             expect(body, name).not.toMatch(/\.tgz/);
+            expect(body, name).toMatch(/^\s+run: npx --no-install publint "\$TARBALL"$/m);
             expect(body, name).toMatch(/--save-dev "\$TARBALL"/);
         }
     });

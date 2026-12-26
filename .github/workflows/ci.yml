@@ -12,13 +12,13 @@ on:
     workflow_call:
         outputs:
             prose-check-sha256:
-                description: The checksum of the packed prose check, once the oldest Node check proved it.
+                description: The packed prose check's checksum, once its oldest Node check passed.
                 value: ${{ jobs.prose-check-floor.result == 'success' && jobs.pack.outputs.prose-check-sha256 || '' }}
             repo-check-sha256:
-                description: The checksum of the packed repo check, once the oldest Node check proved it.
+                description: The packed repo check's checksum, once its oldest Node check passed.
                 value: ${{ jobs.repo-check-floor.result == 'success' && jobs.pack.outputs.repo-check-sha256 || '' }}
             config-sha256:
-                description: The checksum of the packed config, once the oldest Node check proved it.
+                description: The packed config's checksum, once its oldest Node check passed.
                 value: ${{ jobs.config-floor.result == 'success' && jobs.pack.outputs.config-sha256 || '' }}
 
 permissions:

@@ -111,8 +111,21 @@ The last list shows one entry and no other: the repository `jasonsdevspace/tooli
 The release workflow stages nothing for a version npm has already published, and passes, with its
 summary saying so. It stops on a version that is staged and not yet promoted, since npm's lookup
 does not show a staged version and the workflow cannot tell one staged by an earlier run from one
-staged from other code. A run whose later step failed is repeated with "Re-run failed jobs", which
-keeps the staging and runs only what failed.
+staged from other code. A run whose GitHub release failed is repeated with "Re-run failed jobs",
+which keeps the staging and runs only what failed.
+
+Where the job that stages the version fails after the version was staged, repeating it stops at the
+staged version. The maintainer finds the stage id in that run's log, in the line that ends "(staged
+with id ID)", promotes the staged version with that id on npm, and only then uses "Re-run failed
+jobs". The job finds the version on npm, stages nothing and passes, and the GitHub release is made.
+
+### The shared message check
+
+The other repositories call `pr-message.yml` at a pinned commit, so a change to it reaches none of
+them until its pin moves. Once a change to it is on main, a maintainer tags that commit
+`pr-message/vVERSION`, such as `pr-message/v1.2.0`, and pushes the tag. The slash is what lets
+Dependabot read the version, so its monthly run in each repository opens the pull request that moves
+the pin.
 
 ## Security
 

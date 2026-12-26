@@ -194,6 +194,7 @@ jobs:
               run: |
                   name="@jasonsdevspace/$PACKAGE"
                   page="https://www.npmjs.com/package/$name/v/$VERSION"
+                  steps="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/.github/CONTRIBUTING.md#releasing"
                   if npm view "$name@$VERSION" version >/dev/null 2>&1; then
                       echo "$VERSION is already on npm"
                       printf '### On npm\n\n[%s](%s) was already on npm, so nothing was staged.\n' "$VERSION" "$page" >> "$GITHUB_STEP_SUMMARY"
@@ -219,7 +220,7 @@ jobs:
                   tag=latest
                   [ "$PRERELEASE" = "true" ] && tag=next
                   npm stage publish "$tarball" --provenance --access public --tag "$tag"
-                  printf '### Staged on npm\n\n`%s@%s` is staged under the `%s` tag with provenance, and goes live once it is promoted on npm. Its page will be [%s](%s).\n' "$name" "$VERSION" "$tag" "$page" "$page" >> "$GITHUB_STEP_SUMMARY"
+                  printf '### Staged on npm\n\n`%s@%s` is staged under the `%s` tag with provenance, and goes live once it is promoted on [its page on npm](%s). [Releasing](%s) has the steps that follow.\n' "$name" "$VERSION" "$tag" "https://www.npmjs.com/package/$name" "$steps" >> "$GITHUB_STEP_SUMMARY"
 
     # A release on GitHub with the changelog entry as its notes, so the tag has a page a reader can
     # land on. Left alone if it exists. Its own job, so writing to the repository and publishing

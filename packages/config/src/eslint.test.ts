@@ -101,9 +101,15 @@ describe('the presets', () => {
     const branches = Array.from({ length: 16 }, (_, at) => `    if (a === ${at}) f();\n`).join('');
     // One sample for each rule or set of rules the README names, breaking that rule alone.
     it.each<[string, Linter.Config[], string, string, string]>([
-        ["ESLint's recommended set", plain, 'a.js', 'no-undef', 'export const x = missing;\n'],
         [
-            "typescript-eslint's recommended set",
+            "what ESLint's recommended set refuses",
+            plain,
+            'a.js',
+            'no-undef',
+            'export const x = missing;\n',
+        ],
+        [
+            "what typescript-eslint's recommended set refuses",
             plain,
             'a.ts',
             '@typescript-eslint/no-explicit-any',
@@ -145,7 +151,7 @@ describe('the presets', () => {
             'export const run = (f) => f(function () {});\n',
         ],
         [
-            "typescript-eslint's type-aware set",
+            "what typescript-eslint's type-aware set refuses",
             withTypes,
             'a.ts',
             '@typescript-eslint/no-unsafe-assignment',
@@ -158,7 +164,7 @@ describe('the presets', () => {
             '@typescript-eslint/no-unnecessary-condition',
             'export const pick = (a: string[]) => (a ? 1 : 2);\n',
         ],
-    ])('hold code to %s', async (_name, config, file, ruleId, text) => {
+    ])('fail %s', async (_name, config, file, ruleId, text) => {
         expect(await fired(config, file, text)).toEqual([{ ruleId, severity: 2 }]);
     });
 
@@ -173,11 +179,18 @@ describe('the presets', () => {
             'dist/a.js',
             'packages/a/dist/a.js',
             'coverage/a.js',
+            'packages/a/coverage/a.js',
             'made/a.js',
             'src/a.js',
         ])
             if (await eslint.isPathIgnored(join(project, path))) left.push(path);
-        expect(left).toEqual(['dist/a.js', 'packages/a/dist/a.js', 'coverage/a.js', 'made/a.js']);
+        expect(left).toEqual([
+            'dist/a.js',
+            'packages/a/dist/a.js',
+            'coverage/a.js',
+            'packages/a/coverage/a.js',
+            'made/a.js',
+        ]);
     });
 
     it('fail two imports of one module, and pass a type import kept apart', async () => {

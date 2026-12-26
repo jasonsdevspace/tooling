@@ -7,18 +7,19 @@ on:
     # is checked before it is merged down.
     pull_request:
     # The release workflow runs these same checks before it publishes, and publishes only the
-    # packed package whose checksum the oldest Node check reports.
+    # packed package whose checksum these outputs give. Each is empty unless that package's oldest
+    # Node check passed.
     workflow_call:
         outputs:
             prose-check-sha256:
-                description: The checksum of the packed prose check the oldest Node check proved.
-                value: ${{ jobs.prose-check-floor.outputs.sha256 }}
+                description: The checksum of the packed prose check, once the oldest Node check proved it.
+                value: ${{ jobs.prose-check-floor.result == 'success' && jobs.pack.outputs.prose-check-sha256 || '' }}
             repo-check-sha256:
-                description: The checksum of the packed repo check the oldest Node check proved.
-                value: ${{ jobs.repo-check-floor.outputs.sha256 }}
+                description: The checksum of the packed repo check, once the oldest Node check proved it.
+                value: ${{ jobs.repo-check-floor.result == 'success' && jobs.pack.outputs.repo-check-sha256 || '' }}
             config-sha256:
-                description: The checksum of the packed config the oldest Node check proved.
-                value: ${{ jobs.config-floor.outputs.sha256 }}
+                description: The checksum of the packed config, once the oldest Node check proved it.
+                value: ${{ jobs.config-floor.result == 'success' && jobs.pack.outputs.config-sha256 || '' }}
 
 permissions:
     contents: read
@@ -84,12 +85,17 @@ jobs:
             - name: Unit tests
               run: npm run test:run
 
-    prose-check-floor:
-        name: Prose check on oldest Node
+    # Packs each package once, for the jobs that prove it and the release that publishes it. It
+    # installs nothing, so no dependency's code runs beside the checksums a release trusts. A
+    # checksum is a job output, which no other job in the run can change, unlike an artifact.
+    pack:
+        name: Pack the packages
         runs-on: ubuntu-26.04
-        timeout-minutes: 10
+        timeout-minutes: 5
         outputs:
-            sha256: ${{ steps.pack.outputs.sha256 }}
+            prose-check-sha256: ${{ steps.pack.outputs.prose-check-sha256 }}
+            repo-check-sha256: ${{ steps.pack.outputs.repo-check-sha256 }}
+            config-sha256: ${{ steps.pack.outputs.config-sha256 }}
         steps:
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,46 +107,86 @@ jobs:
               with:
                   node-version-file: .nvmrc
 
+            - name: Pack each package
+              id: pack
+              run: scripts/pack-packages.sh
+
+            - name: Upload the packed prose check
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: prose-check-package
+                  path: ${{ runner.temp }}/packed/prose-check/*.tgz
+                  if-no-files-found: error
+                  retention-days: 7
+                  overwrite: true
+
+            - name: Upload the packed repo check
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: repo-check-package
+                  path: ${{ runner.temp }}/packed/repo-check/*.tgz
+                  if-no-files-found: error
+                  retention-days: 7
+                  overwrite: true
+
+            - name: Upload the packed config
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: config-package
+                  path: ${{ runner.temp }}/packed/config/*.tgz
+                  if-no-files-found: error
+                  retention-days: 7
+                  overwrite: true
+
+    prose-check-floor:
+        name: Prose check on oldest Node
+        needs: pack
+        # Run even where packing failed, so this required check fails rather than being skipped,
+        # which GitHub counts as passed.
+        if: ${{ !cancelled() }}
+        runs-on: ubuntu-26.04
+        timeout-minutes: 10
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Download the packed prose check
+              if: ${{ needs.pack.result == 'success' }}
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: prose-check-package
+                  path: ${{ runner.temp }}/packed
+
+            - name: Check the packed prose check against its checksum
+              id: packed
+              env:
+                  PACKED: ${{ needs.pack.result }}
+                  SHA256: ${{ needs.pack.outputs.prose-check-sha256 }}
+              run: scripts/check-packed.sh prose-check
+
+            - name: Set up Node
+              uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version-file: .nvmrc
+
+            # Read before any dependency is installed. Written as an exact version, because
+            # setup-node given a range installs the newest Node in it, the opposite of the oldest.
+            # The file is not committed.
+            - name: Find the oldest supported Node
+              run: |
+                  node scripts/print-floor.mjs prose-check > prose-check-floor
+
             # Without their install scripts, so no dependency runs code as it installs.
             - name: Install dependencies
               run: npm ci --ignore-scripts
 
-            # Its checksum is a job output, which no other job in the run can change, unlike the
-            # artifact, so a release publishes only this tarball.
-            - name: Pack the prose check
-              id: pack
-              run: |
-                  npm pack --workspace @jasonsdevspace/prose-check --pack-destination "$RUNNER_TEMP"
-                  tarballs=("$RUNNER_TEMP"/jasonsdevspace-prose-check-*.tgz)
-                  if [ "${#tarballs[@]}" -ne 1 ] || [ ! -f "${tarballs[0]}" ]; then
-                      echo "::error::packing did not make exactly one tarball"
-                      exit 1
-                  fi
-                  sum=$(sha256sum "${tarballs[0]}" | cut -d' ' -f1)
-                  echo "sha256=$sum" >> "$GITHUB_OUTPUT"
-                  # Printed too, in the form `sha256sum -c` reads, so a tarball downloaded from the
-                  # run can be checked against it. The summary reports and never fails the step.
-                  name=$(basename "${tarballs[0]}")
-                  echo "$sum  $name"
-                  printf '### Packed\n\n```\n%s  %s\n```\n' "$sum" "$name" >> "$GITHUB_STEP_SUMMARY" ||
-                      echo "The summary could not be written."
-
             # That its exports, types, bin and files point at what the tarball holds.
             - name: Check the package manifest
-              run: npx --no-install publint packages/prose-check
-
-            # Written as an exact version, because setup-node given a range installs the newest
-            # Node in it, the opposite of the oldest. The file is not committed.
-            - name: Find the oldest supported Node
-              run: |
-                  node -e "import('./scripts/floor.mjs').then(({ floorOf }) => {
-                      const floor = floorOf(require('./packages/prose-check/package.json').engines.node);
-                      if (floor === undefined) {
-                          console.error('::error::engines.node is not a range the oldest Node check can read');
-                          process.exit(1);
-                      }
-                      console.log(floor);
-                  })" > prose-check-floor
+              env:
+                  TARBALL: ${{ steps.packed.outputs.tarball }}
+              run: npx --no-install publint "$TARBALL"
 
             - name: Set up the oldest supported Node
               uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -151,12 +197,14 @@ jobs:
             # what that repository holds, with install scripts off and nothing fetched, since the
             # tarball has no dependencies and this Node's npm reads neither fetch setting.
             - name: Install the packed prose check into an empty repository
+              env:
+                  TARBALL: ${{ steps.packed.outputs.tarball }}
               run: |
                   mkdir "$RUNNER_TEMP/consumer"
                   cd "$RUNNER_TEMP/consumer"
                   git init --quiet
                   npm init -y
-                  npm install --engine-strict --ignore-scripts --offline --save-dev "$RUNNER_TEMP"/jasonsdevspace-prose-check-*.tgz
+                  npm install --engine-strict --ignore-scripts --offline --save-dev "$TARBALL"
                   printf 'node_modules/\n' > .gitignore
                   printf 'One sentence. Then another.\n' > README.md
 
@@ -226,74 +274,55 @@ jobs:
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module nodenext --moduleResolution nodenext uses.mts
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module preserve --moduleResolution bundler uses.mts
 
-            # A release publishes this tarball, now that it is proven, so the job that holds the
-            # publish token never installs or builds anything.
-            - name: Upload the packed prose check
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: prose-check-package
-                  path: ${{ runner.temp }}/jasonsdevspace-prose-check-*.tgz
-                  if-no-files-found: error
-                  retention-days: 7
-                  overwrite: true
-
     repo-check-floor:
         name: Repo check on oldest Node
+        needs: pack
+        # Run even where packing failed, so this required check fails rather than being skipped,
+        # which GitHub counts as passed.
+        if: ${{ !cancelled() }}
         runs-on: ubuntu-26.04
         timeout-minutes: 10
-        outputs:
-            sha256: ${{ steps.pack.outputs.sha256 }}
         steps:
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
+            - name: Download the packed repo check
+              if: ${{ needs.pack.result == 'success' }}
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: repo-check-package
+                  path: ${{ runner.temp }}/packed
+
+            - name: Check the packed repo check against its checksum
+              id: packed
+              env:
+                  PACKED: ${{ needs.pack.result }}
+                  SHA256: ${{ needs.pack.outputs.repo-check-sha256 }}
+              run: scripts/check-packed.sh repo-check
+
             - name: Set up Node
               uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
                   node-version-file: .nvmrc
 
+            # Read before any dependency is installed. Written as an exact version, because
+            # setup-node given a range installs the newest Node in it, the opposite of the oldest.
+            # The file is not committed.
+            - name: Find the oldest supported Node
+              run: |
+                  node scripts/print-floor.mjs repo-check > repo-check-floor
+
             # Without their install scripts, so no dependency runs code as it installs.
             - name: Install dependencies
               run: npm ci --ignore-scripts
 
-            # Its checksum is a job output, which no other job in the run can change, unlike the
-            # artifact, so a release publishes only this tarball.
-            - name: Pack the repo check
-              id: pack
-              run: |
-                  npm pack --workspace @jasonsdevspace/repo-check --pack-destination "$RUNNER_TEMP"
-                  tarballs=("$RUNNER_TEMP"/jasonsdevspace-repo-check-*.tgz)
-                  if [ "${#tarballs[@]}" -ne 1 ] || [ ! -f "${tarballs[0]}" ]; then
-                      echo "::error::packing did not make exactly one tarball"
-                      exit 1
-                  fi
-                  sum=$(sha256sum "${tarballs[0]}" | cut -d' ' -f1)
-                  echo "sha256=$sum" >> "$GITHUB_OUTPUT"
-                  # Printed too, in the form `sha256sum -c` reads, so a tarball downloaded from the
-                  # run can be checked against it. The summary reports and never fails the step.
-                  name=$(basename "${tarballs[0]}")
-                  echo "$sum  $name"
-                  printf '### Packed\n\n```\n%s  %s\n```\n' "$sum" "$name" >> "$GITHUB_STEP_SUMMARY" ||
-                      echo "The summary could not be written."
-
             # That its exports, types, bin and files point at what the tarball holds.
             - name: Check the package manifest
-              run: npx --no-install publint packages/repo-check
-
-            # Written as an exact version, because setup-node given a range installs the newest
-            # Node in it, the opposite of the oldest. The file is not committed.
-            - name: Find the oldest supported Node
-              run: |
-                  node -e "import('./scripts/floor.mjs').then(({ floorOf }) => {
-                      const floor = floorOf(require('./packages/repo-check/package.json').engines.node);
-                      if (floor === undefined) {
-                          console.error('::error::engines.node is not a range the oldest Node check can read');
-                          process.exit(1);
-                      }
-                      console.log(floor);
-                  })" > repo-check-floor
+              env:
+                  TARBALL: ${{ steps.packed.outputs.tarball }}
+              run: npx --no-install publint "$TARBALL"
 
             - name: Set up the oldest supported Node
               uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -304,12 +333,14 @@ jobs:
             # what that repository holds, with install scripts off and git and URL dependencies
             # stopped by the install's own flags, as a repository's settings would stop them.
             - name: Install the packed repo check into an empty repository
+              env:
+                  TARBALL: ${{ steps.packed.outputs.tarball }}
               run: |
                   mkdir "$RUNNER_TEMP/consumer"
                   cd "$RUNNER_TEMP/consumer"
                   git init --quiet
                   npm init -y
-                  npm install --engine-strict --ignore-scripts --allow-git=none --allow-remote=none --save-dev "$RUNNER_TEMP"/jasonsdevspace-repo-check-*.tgz
+                  npm install --engine-strict --ignore-scripts --allow-git=none --allow-remote=none --save-dev "$TARBALL"
                   printf 'node_modules/\n' > .gitignore
                   printf 'ignore-scripts=true\nallow-git=none\nallow-remote=none\n' > .npmrc
                   node -p 'process.versions.node.split(".")[0]' > .nvmrc
@@ -361,74 +392,55 @@ jobs:
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module nodenext --moduleResolution nodenext uses.mts
                   node "$tsc" --strict --noEmit --skipLibCheck false --target es2023 --module preserve --moduleResolution bundler uses.mts
 
-            # A release publishes this tarball, now that it is proven, so the job that holds the
-            # publish token never installs or builds anything.
-            - name: Upload the packed repo check
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: repo-check-package
-                  path: ${{ runner.temp }}/jasonsdevspace-repo-check-*.tgz
-                  if-no-files-found: error
-                  retention-days: 7
-                  overwrite: true
-
     config-floor:
         name: Config on oldest Node
+        needs: pack
+        # Run even where packing failed, so this required check fails rather than being skipped,
+        # which GitHub counts as passed.
+        if: ${{ !cancelled() }}
         runs-on: ubuntu-26.04
         timeout-minutes: 10
-        outputs:
-            sha256: ${{ steps.pack.outputs.sha256 }}
         steps:
             - name: Checkout
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
 
+            - name: Download the packed config
+              if: ${{ needs.pack.result == 'success' }}
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: config-package
+                  path: ${{ runner.temp }}/packed
+
+            - name: Check the packed config against its checksum
+              id: packed
+              env:
+                  PACKED: ${{ needs.pack.result }}
+                  SHA256: ${{ needs.pack.outputs.config-sha256 }}
+              run: scripts/check-packed.sh config
+
             - name: Set up Node
               uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
               with:
                   node-version-file: .nvmrc
 
+            # Read before any dependency is installed. Written as an exact version, because
+            # setup-node given a range installs the newest Node in it, the opposite of the oldest.
+            # The file is not committed.
+            - name: Find the oldest supported Node
+              run: |
+                  node scripts/print-floor.mjs config > config-floor
+
             # Without their install scripts, so no dependency runs code as it installs.
             - name: Install dependencies
               run: npm ci --ignore-scripts
 
-            # Its checksum is a job output, which no other job in the run can change, unlike the
-            # artifact, so a release publishes only this tarball.
-            - name: Pack the config
-              id: pack
-              run: |
-                  npm pack --workspace @jasonsdevspace/config --pack-destination "$RUNNER_TEMP"
-                  tarballs=("$RUNNER_TEMP"/jasonsdevspace-config-*.tgz)
-                  if [ "${#tarballs[@]}" -ne 1 ] || [ ! -f "${tarballs[0]}" ]; then
-                      echo "::error::packing did not make exactly one tarball"
-                      exit 1
-                  fi
-                  sum=$(sha256sum "${tarballs[0]}" | cut -d' ' -f1)
-                  echo "sha256=$sum" >> "$GITHUB_OUTPUT"
-                  # Printed too, in the form `sha256sum -c` reads, so a tarball downloaded from the
-                  # run can be checked against it. The summary reports and never fails the step.
-                  name=$(basename "${tarballs[0]}")
-                  echo "$sum  $name"
-                  printf '### Packed\n\n```\n%s  %s\n```\n' "$sum" "$name" >> "$GITHUB_STEP_SUMMARY" ||
-                      echo "The summary could not be written."
-
             # That its exports, types and files point at what the tarball holds.
             - name: Check the package manifest
-              run: npx --no-install publint packages/config
-
-            # Written as an exact version, because setup-node given a range installs the newest
-            # Node in it, the opposite of the oldest. The file is not committed.
-            - name: Find the oldest supported Node
-              run: |
-                  node -e "import('./scripts/floor.mjs').then(({ floorOf }) => {
-                      const floor = floorOf(require('./packages/config/package.json').engines.node);
-                      if (floor === undefined) {
-                          console.error('::error::engines.node is not a range the oldest Node check can read');
-                          process.exit(1);
-                      }
-                      console.log(floor);
-                  })" > config-floor
+              env:
+                  TARBALL: ${{ steps.packed.outputs.tarball }}
+              run: npx --no-install publint "$TARBALL"
 
             - name: Set up the oldest supported Node
               uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -444,13 +456,15 @@ jobs:
             # packed tarball and the peers at the exact versions this repository pins, from the
             # registry, failing on any other.
             - name: Install the packed config into an empty project
+              env:
+                  TARBALL: ${{ steps.packed.outputs.tarball }}
               run: |
                   mkdir "$RUNNER_TEMP/consumer"
                   cd "$RUNNER_TEMP/consumer"
                   printf 'ignore-scripts=true\n' > .npmrc
                   npm init -y
                   peers=$(node -p "const d = require('$GITHUB_WORKSPACE/package.json').devDependencies; ['eslint', 'typescript-eslint', 'typescript', 'prettier', 'eslint-plugin-react-hooks'].map((name) => { if (!/^\d+\.\d+\.\d+$/.test(d[name] ?? '')) { console.error('::error::' + name + ' is not pinned to an exact version'); process.exit(1); } return name + '@' + d[name]; }).join(' ')")
-                  npm install --engine-strict --ignore-scripts --allow-git=none --allow-remote=none --save-dev "$RUNNER_TEMP"/jasonsdevspace-config-*.tgz $peers
+                  npm install --engine-strict --ignore-scripts --allow-git=none --allow-remote=none --save-dev "$TARBALL" $peers
                   npm pkg set type=module prettier=@jasonsdevspace/config/prettier
                   cat > eslint.config.js <<'JS'
                   import { base, tests, typed } from '@jasonsdevspace/config/eslint';
@@ -528,14 +542,3 @@ jobs:
                   TS
                   ./node_modules/.bin/tsc --ignoreConfig --strict --noEmit --skipLibCheck false --target es2023 --module nodenext --moduleResolution nodenext uses.mts
                   ./node_modules/.bin/tsc --ignoreConfig --strict --noEmit --skipLibCheck false --target es2023 --module preserve --moduleResolution bundler uses.mts
-
-            # A release publishes this tarball, now that it is proven, so the job that holds the
-            # publish token never installs or builds anything.
-            - name: Upload the packed config
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: config-package
-                  path: ${{ runner.temp }}/jasonsdevspace-config-*.tgz
-                  if-no-files-found: error
-                  retention-days: 7
-                  overwrite: true

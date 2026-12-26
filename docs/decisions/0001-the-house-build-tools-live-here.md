@@ -57,9 +57,9 @@ installs the tools from npm at an exact version, as every other repository does.
 - A new tool is a package with a tag of its own, rather than a repository and a copy of the release
   setup. It needs five things in the release workflow, its tag pattern, the case that names its
   package, a branch of the checksum the publish job checks, a line in the release notes' case and
-  the checksum output CI reports for it, along with an oldest Node job in CI that packs and proves
-  it, its tag allowed by the `npm` environment and the release tags ruleset, and a trusted publisher
-  registered on npm for this repository and `release.yml`.
+  the checksum output CI reports for it, along with its upload in CI's packing job and an oldest
+  Node job that proves it, its tag allowed by the `npm` environment and the release tags ruleset,
+  and a trusted publisher registered on npm for this repository and `release.yml`.
 - npm's trusted publisher for each package names this repository and `release.yml`, so moving a
   package again means registering it again.
 - The prose check's first version, published from the design kit's repository by hand, carries no
@@ -69,7 +69,7 @@ installs the tools from npm at an exact version, as every other repository does.
 
 `scripts/workflows.test.ts` holds every package to the same publishing rules: a tag names one
 package or the release stops, the package is staged from the tarball its own check on the oldest
-Node proved, and only the publish job reads the token. CI's `prose-check-floor` job packs the prose
-check, installs the tarball into an empty repository on the oldest Node it supports and runs it
-there, as a repository that installs it from npm does, and a later package gets a job of its own
-in the same shape.
+Node proved, and only the publish job reads the token. CI packs every package in one job that
+installs nothing. Its `prose-check-floor` job installs the packed prose check into an empty
+repository on the oldest Node it supports and runs it there, as a repository that installs it from
+npm does, and a later package gets a job of its own in the same shape.

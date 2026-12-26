@@ -53,10 +53,10 @@ breaks them, and type-checks as Node and a bundler resolve it.
 A package releases when a tag that names it, such as `prose-check-v0.2.0`, is pushed to a commit on
 main. The release workflow checks that the tag, the package's version and its changelog agree and
 that no change file is left, runs every check CI runs, and stages the tarball CI packed and proved
-on the oldest supported Node, held to the checksum that job reported. It publishes through npm's
-trusted publishing, so no npm token is stored anywhere and each version carries provenance linking
-it to the commit and the run that built it. A staged version goes live only once it is promoted on
-npm, and a release on GitHub carries its changelog entry. The
+on the oldest supported Node, held to the checksum reported when it was packed. It publishes through
+npm's trusted publishing, so no npm token is stored anywhere and each version carries provenance
+linking it to the commit and the run that built it. A staged version goes live only once it is
+promoted on npm, and a release on GitHub carries its changelog entry. The
 [contributing guide](.github/CONTRIBUTING.md#releasing) lists the steps around it, and the comment
 that opens [`release.yml`](.github/workflows/release.yml) lists what a new package adds.
 

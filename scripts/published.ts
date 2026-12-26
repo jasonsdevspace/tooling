@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 /** The parts of a package's manifest the tests read. */
 interface Manifest {
+    readonly version: string;
     readonly private?: boolean;
     readonly engines?: { readonly node?: string };
     readonly scripts?: Readonly<Record<string, string>>;

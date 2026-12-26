@@ -73,9 +73,10 @@ src/save.js:1  issue reference
 ```
 
 Each problem names the file, the line and the rule, with the line beneath it. The command exits 0
-when the repository passes, and 1 when it finds a problem, when it is given an argument, or when it
-cannot start, such as outside git, with a `package.json` that is not valid JSON or with a skipped
-path that matches no file. A failure to start is one line that says why.
+when the repository passes, 1 when it finds a problem, and 2 when it could not run: given an
+argument, outside git, with a `package.json` that is not valid JSON or with a skipped path that
+matches no file. A failure to run is one line that says why. In GitHub Actions the first problem is
+also marked as an error, so the run's page says why the step failed.
 
 ## Its commands
 
@@ -226,9 +227,9 @@ repository, `repositoryRoot(folder)` for the top of the repository a folder sits
 is read, and `problemsIn(text, { issues })` for the names of the rules one line of prose breaks,
 issue numbers among them only when `issues` is true. The commit message command is built from
 `messageProblems(message, { titleAndBody })`, for what is wrong with a message,
-`commentOf(raw, setting)`, for the prefix of git's comment lines, `storedMessage(raw, commentChar)`,
-for the message git will store, `textToCheck(raw, commentChar, asIs)`, for the text to check line
-for line, and `TOOLS`, the patterns for the names it refuses. Each comes with its types.
+`commentOf(raw, setting)`, for the prefix of git's comment lines,
+`textToCheck(raw, commentChar, asIs)`, for the text to check line for line, and `TOOLS`, the patterns
+for the names it refuses. Each comes with its types.
 
 ## Versions and license
 

@@ -7,18 +7,29 @@
  * outside a git repository.
  */
 import { nodeFiles, nodeMismatches, repositoryRoot } from '../src/index.mjs';
+import { stop } from '../src/stop.mjs';
+
+if (process.argv.length > 2) {
+    stop(2, 'check-node could not run', [
+        'check-node takes no arguments and reads the whole repository it is run in. Run it from anywhere inside the repository.',
+    ]);
+}
 
 /** @type {Map<string, string>} */
 let files;
 try {
     files = nodeFiles(repositoryRoot(process.cwd()));
 } catch (error) {
-    console.error(`check-node: ${error instanceof Error ? error.message : String(error)}`);
-    process.exit(2);
+    const reason = error instanceof Error ? error.message : String(error);
+    stop(2, 'check-node could not run', [reason], `check-node: ${reason}`);
 }
 const problems = nodeMismatches(files);
 if (problems.length > 0) {
-    console.error(`Node version check failed.\n\n${problems.join('\n')}`);
-    process.exit(1);
+    stop(
+        1,
+        'Node version check failed',
+        problems,
+        `Node version check failed.\n\n${problems.join('\n')}`
+    );
 }
 console.log(`Node version check passed. Everything names Node ${files.get('.nvmrc')?.trim()}.`);

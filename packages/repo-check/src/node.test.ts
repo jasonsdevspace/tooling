@@ -14,10 +14,13 @@ const COMMAND = fileURLToPath(new URL('../bin/check-node.mjs', import.meta.url))
 
 /**
  * The environment with every `GIT_` variable dropped and git's global and system config shut off,
- * so a throwaway repository is not pointed at a real one by a hook's variables.
+ * so a throwaway repository is not pointed at a real one by a hook's variables, and outside GitHub
+ * Actions unless a test says otherwise.
  */
 const isolated = (): NodeJS.ProcessEnv => ({
-    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
+    ...Object.fromEntries(
+        Object.entries(process.env).filter(([name]) => !/^(?:GIT_|GITHUB_ACTIONS$)/.test(name))
+    ),
     GIT_CONFIG_GLOBAL: '/dev/null',
     GIT_CONFIG_NOSYSTEM: '1',
 });
@@ -37,12 +40,21 @@ interface Ran {
 const runIn = (
     tracked: Record<string, string>,
     untracked: Record<string, string> = {},
-    { git = true, deleted = [] }: { git?: boolean; deleted?: string[] } = {}
+    {
+        git = true,
+        deleted = [],
+        args = [],
+        actions = false,
+    }: { git?: boolean; deleted?: string[]; args?: string[]; actions?: boolean } = {}
 ): Ran => {
     const root = mkdtempSync(join(tmpdir(), 'repo-check-node-'));
     // Outside git, git is kept from looking above the throwaway folder, so a temporary folder that
     // sits inside some other repository is not taken for one.
-    const env = git ? isolated() : { ...isolated(), GIT_CEILING_DIRECTORIES: dirname(root) };
+    const env = {
+        ...isolated(),
+        ...(git ? {} : { GIT_CEILING_DIRECTORIES: dirname(root) }),
+        ...(actions ? { GITHUB_ACTIONS: 'true' } : {}),
+    };
     const options = { cwd: root, env, timeout: 10_000 };
     const write = (files: Record<string, string>): void => {
         for (const [path, text] of Object.entries(files)) {
@@ -57,7 +69,7 @@ const runIn = (
         write(untracked);
         for (const path of deleted) rmSync(join(root, path));
         mkdirSync(join(root, 'deep', 'folder'), { recursive: true });
-        const result = spawnSync(process.execPath, [COMMAND], {
+        const result = spawnSync(process.execPath, [COMMAND, ...args], {
             ...options,
             cwd: join(root, 'deep', 'folder'),
             encoding: 'utf8',
@@ -391,5 +403,21 @@ describe('the Node version check, run as a command', () => {
         const result = runIn(clean, {}, { git: false });
         expect(result.stderr).toContain('not inside a git repository');
         expect(result.status).toBe(2);
+    });
+
+    it('refuses an argument rather than ignoring it', () => {
+        const result = runIn(clean, {}, { args: ['README.md'] });
+        expect(result.stderr).toContain('check-node takes no arguments');
+        expect(result.status).toBe(2);
+    });
+
+    it('marks its reason as an error in GitHub Actions', () => {
+        const files = { ...clean, Dockerfile: 'FROM node:20\n' };
+        expect(runIn(files, {}, { actions: true }).stderr.split('\n')[0]).toBe(
+            '::error::Node version check failed: Dockerfile:1: uses Node 20 (node:20)'
+        );
+        expect(runIn(clean, {}, { actions: true, git: false }).stderr).toMatch(
+            /^::error::check-node could not run: .*not inside a git repository$/m
+        );
     });
 });

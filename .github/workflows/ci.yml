@@ -169,10 +169,16 @@ jobs:
               working-directory: ${{ runner.temp }}/consumer
               run: |
                   node -e "require('fs').writeFileSync('dashed.md', 'a' + String.fromCodePoint(0x2014) + 'b\n')"
-                  if ./node_modules/.bin/check-prose; then
-                      echo "::error::the check passed a file with an em dash in it"
+                  # Kept from the log, since the command marks a refusal as an error on the run's page,
+                  # and this one is meant to be refused.
+                  status=0
+                  ./node_modules/.bin/check-prose > refused 2>&1 || status=$?
+                  if [ "$status" -ne 1 ] || ! grep -q 'em dash' refused; then
+                      echo "::error::the check did not refuse an em dash with status 1, it gave $status"
+                      cat refused
                       exit 1
                   fi
+                  rm refused
 
             - name: Find one problem in a body given as Markdown
               working-directory: ${{ runner.temp }}/consumer
@@ -324,7 +330,7 @@ jobs:
               run: |
                   refuses() {
                       status=0
-                      ./node_modules/.bin/check-installs 2> refused || status=$?
+                      ./node_modules/.bin/check-installs > refused 2>&1 || status=$?
                       if [ "$status" -ne 1 ] || ! grep -q "$1" refused || ! grep -q "$2" refused; then
                           echo "::error::the command did not refuse $1 for $2 with status 1, it gave $status"
                           cat refused

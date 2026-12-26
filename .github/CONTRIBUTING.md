@@ -116,16 +116,22 @@ which keeps the staging and runs only what failed.
 
 Where the job that stages the version fails after the version was staged, repeating it stops at the
 staged version. The maintainer finds the stage id in that run's log, in the line that ends "(staged
-with id ID)", promotes the staged version with that id on npm, and only then uses "Re-run failed
-jobs". The job finds the version on npm, stages nothing and passes, and the GitHub release is made.
+with id ID)", or, where the run stopped before npm answered, with `npm stage list
+@jasonsdevspace/PACKAGE`. They promote that version on npm, and only then use "Re-run failed jobs",
+within the seven days the packed package is kept. The job finds the version on npm, stages nothing
+and passes, and the GitHub release is made.
 
 ### The shared message check
 
 The other repositories call `pr-message.yml` at a pinned commit, so a change to it reaches none of
 them until its pin moves. Once a change to it is on main, a maintainer tags that commit
-`pr-message/vVERSION`, such as `pr-message/v1.2.0`, and pushes the tag. The slash is what lets
-Dependabot read the version, so its monthly run in each repository opens the pull request that moves
-the pin.
+`pr-message/vVERSION`, such as `pr-message/v1.2.0`, and pushes the tag, which the release tags
+ruleset covers.
+
+Dependabot opens the pull request that moves each pin, since the slash lets it read the version. It
+reads one from the commit a repository pins now as well as from the new one, so both need a tag in
+this form. It changes only the number in the comment beside the pin, so that comment names its tag
+in this form too, as in `# pr-message/v1.1.0`.
 
 ## Security
 

@@ -1,6 +1,7 @@
 # Monthly checks for newer versions of everything this repo depends on, so minor and patch
 # updates arrive once a month, one pull request per group, and are reviewed in one sitting.
-# A major still comes in a pull request of its own.
+# A major still comes in a pull request of its own, and the majors of the workflow actions share
+# one.
 #
 # The workflow actions are pinned to commit hashes, which never move on their
 # own, so without this they would quietly fall behind. Minor and patch updates
@@ -64,7 +65,11 @@ updates:
       labels: ['dependencies']
       assignees: ['jasonsdevspace']
       groups:
-          # A major comes in a pull request of its own, since it can need a change to the workflow.
           actions:
               patterns: ['*']
               update-types: [minor, patch]
+          # Majors come in a pull request of their own, since one can need a change to the workflow.
+          # They come together, since some actions work in pairs and half a pair can fail a release.
+          major-actions:
+              patterns: ['*']
+              update-types: [major]

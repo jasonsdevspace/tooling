@@ -300,17 +300,22 @@ describe('the workflows', () => {
         expect(naming).toEqual([]);
     });
 
-    it('run every job on a named image, with a name and a time limit of its own', () => {
+    it('run every job on a numbered image, with a name and a time limit of its own', () => {
+        // The shared message check alone runs on the smallest machine, whose image has no number.
+        const imageOf = (path: string, id: string) =>
+            path === '.github/workflows/pr-message.yml' && id === 'check'
+                ? 'ubuntu-slim'
+                : 'ubuntu-26.04';
         const unready = [...workflows].flatMap(([path, text]) =>
             jobsOf(text)
                 // A job that calls another workflow takes the image and the time limits of the
                 // jobs in it.
                 .filter(({ body }) => !/^ {8}uses:/m.test(body))
                 .filter(
-                    ({ body }) =>
+                    ({ id, body }) =>
                         !/^ {8}name: \S/m.test(body) ||
                         !/^ {8}timeout-minutes: \d+\s*$/m.test(body) ||
-                        !/^ {8}runs-on: ubuntu-26\.04\s*$/m.test(body)
+                        /^ {8}runs-on: (\S+)\s*$/m.exec(body)?.[1] !== imageOf(path, id)
                 )
                 .map(({ id }) => `${path} ${id}`)
         );

@@ -23,7 +23,10 @@ permissions:
 jobs:
     check:
         name: PR title and body
-        runs-on: ubuntu-26.04
+        # One processor, at a third of the price of two. The check takes seconds and is billed a whole
+        # minute, which a private repository pays for out of its allowance. GitHub gives this image no
+        # number, so the Node below is the caller's own, and nothing is installed or built on it.
+        runs-on: ubuntu-slim
         timeout-minutes: 5
         steps:
             # The caller's repository, at the pull request's merge commit.

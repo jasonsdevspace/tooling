@@ -25,7 +25,8 @@ jobs:
         name: PR title and body
         # One processor, at a third of the price of two. The check takes seconds and is billed a whole
         # minute, which a private repository pays for out of its allowance. GitHub gives this image no
-        # number, so the Node below is the caller's own, and nothing is installed or built on it.
+        # number, so its system can move to a new Ubuntu unasked. It keeps no Node where the step below
+        # looks, so that step downloads the one the caller names.
         runs-on: ubuntu-slim
         timeout-minutes: 5
         steps:
